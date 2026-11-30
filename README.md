@@ -1,6 +1,6 @@
 # SnowRunner persistent co-op research
 
-The goal is a persistent campaign for up to four human players, with a separate multiplayer fleet and no writes to original single-player saves. This is research and a read-only inspector. A running dedicated server has yet to be demonstrated.
+The goal is a persistent campaign for up to four human players, with a separate multiplayer fleet and no writes to original single-player saves. The repository includes a standalone world storage process, a Steam lobby probe and a read-only save inspector. Live gameplay connectivity remains under development.
 
 ## Start here
 
@@ -17,3 +17,7 @@ An ordinary unattended client host occupies one slot, leaving three guest slots.
 ## Standalone server development
 
 See PROGRESS.md for the current handoff, ROADMAP.md for milestones and docs/environment.md for baseline validation.
+
+## Persistent world process
+
+Run `python server/world_store.py world.sqlite` for the local storage API. See [world storage](docs/world-storage.md) for the request format and restart acceptance tests.

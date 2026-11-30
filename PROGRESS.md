@@ -25,3 +25,5 @@ The reversed retail control reached the North Port garage from a Steam chat invi
 The new Steam metadata reader measured zero fields, four slots and no Steam game-server association on a fresh probe lobby. Steam reported the previous Alaska invite's lobby unavailable. The retail field comparison requires a live retail lobby.
 
 Live retail metadata comparison complete. Retail North Port and the independent probe matched on enumerable lobby fields (zero), member limit (four) and Steam game-server association (absent). A seeded field passed a positive control. The inviter had a separate cached rich-presence key named hydraUID. Whether it participates in joining remains open.
+
+Milestone 3 completed independently of the connectivity work. The SQLite world process passed clean restart and acknowledged-write recovery after forced termination. A second process recovered the full garage truck descriptor from the parked Black River reference snapshot. Two-writer revision checks and rejection of invalid ownership passed. The retail client still needs a gameplay transport to this process. Milestone 2 remains the next integration gate.

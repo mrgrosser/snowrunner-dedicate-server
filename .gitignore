@@ -15,3 +15,5 @@ research/save_inventory.json
 *.etl
 *.dmp
 .venv/
+*.sqlite
+*.sqlite-journal
