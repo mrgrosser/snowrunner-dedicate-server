@@ -11,3 +11,5 @@ The parked guest truck was visible on both maps. A validated pre-disconnect save
 Guest exit observed. The guest-supplied ZiKZ disappeared from the host map and vehicle list. The sampled host campaign and decoded level matched the parked snapshot. Next check the same session after guest reconnect, before the guest deploys a vehicle.
 
 Reconnect checked before deployment. Guest reported the ZiKZ in storage and the host map still showed the shed empty. Next compare the first outdoor position and fuel after redeployment with the original 98% observation.
+
+Redeployment completed the reference guest truck cycle. Both clients showed 100% beside the garage after deployment. Pre-exit fuel was 98% by the shed. The point of refueling and instance identity remain open. Next session-lifecycle experiment: observe what the connected guest sees when the reference host exits.
