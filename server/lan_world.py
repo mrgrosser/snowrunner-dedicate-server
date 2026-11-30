@@ -33,8 +33,39 @@ class WorldEndpoint:
         self.db, self.world, self.keys = db, world, keys
         self.seen = {}
         self.last_report = {}
+        self.live_poses = {}
+
+    def motion(self, packet, now):
+        # Positions are millimetres, heading is hundredths of a degree.
+        # Each authenticated identity owns a single current driver pose.
+        match = re.fullmatch(rb"SRP1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) (level_[a-z0-9_]{1,64}) (get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}) ([a-f0-9]{64})", packet)
+        if not match:
+            return
+        player, stamp, nonce, level, command = match.groups()[:5]
+        key = self.keys.get(player.decode())
+        stamp = int(stamp)
+        if not key or abs(stamp - now * 1000) > 2000 or not hmac.compare_digest(signed(key, packet.rsplit(b" ", 1)[0]), packet):
+            return
+        action, *args = command.split()
+        result = b"empty"
+        if action == b"put":
+            x, y, z, heading = map(int, args)
+            if max(abs(x), abs(y), abs(z)) > 100000000 or abs(heading) > 18000:
+                return
+            previous = self.live_poses.get(player)
+            if previous and stamp <= previous[0]:
+                return
+            self.live_poses[player] = stamp, level, b" ".join(args)
+            result = b"ok"
+        else:
+            pose = self.live_poses.get(args[0])
+            if pose and pose[1] == level and abs(now * 1000 - pose[0]) <= 2000:
+                result = str(pose[0]).encode() + b" " + pose[2]
+        return signed(key, b"SRP1 " + nonce + b" " + result)
 
     def handle(self, packet, now):
+        if packet.startswith(b"SRP1 "):
+            return self.motion(packet, now)
         match = re.fullmatch(rb"SRW1 ([a-z0-9_-]{1,32}) (\d{10}) ([0-9a-f]{32}) ([a-zA-Z0-9_-]{1,128}) (-?\d{1,4}) (\d{1,12}) ([0-9a-f]{64})", packet)
         if not match:
             return
@@ -104,7 +135,7 @@ def main():
             print(f"World {a.world} listening on UDP {a.port}", flush=True)
             while True:
                 data, addr = sock.recvfrom(2048)
-                reply = endpoint.handle(data, int(time.time()))
+                reply = endpoint.handle(data, time.time())
                 if reply:
                     sock.sendto(reply, addr)
 
