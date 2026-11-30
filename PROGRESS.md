@@ -9,3 +9,5 @@ Private reference guest join verified on the host roster with a ZiKZ 5368. The j
 The parked guest truck was visible on both maps. A validated pre-disconnect save copy is local. Next observe the host map immediately after guest exit and before reconnect.
 
 Guest exit observed. The guest-supplied ZiKZ disappeared from the host map and vehicle list. The sampled host campaign and decoded level matched the parked snapshot. Next check the same session after guest reconnect, before the guest deploys a vehicle.
+
+Reconnect checked before deployment. Guest reported the ZiKZ in storage and the host map still showed the shed empty. Next compare the first outdoor position and fuel after redeployment with the original 98% observation.
