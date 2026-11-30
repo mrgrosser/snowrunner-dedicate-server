@@ -32,3 +32,9 @@ In the first stock guest test, Steam accepted the probe's invitation request. Th
 ## Retail guest control in Alaska
 
 With the PCs reversed and the receiving retail client at the main menu, the guest accepted a private retail invitation using Play Game in Steam chat. Steam chat confirmed acceptance. The local Steam console recorded a wrapped URL followed by a steam://joinlobby/ URL in the same second. Identifiers are omitted. The guest then displayed the North Port, Alaska loading screen and arrived in the garage. This establishes the Steam client URL route and a successful world load. The log does not identify the game's callback, lobby metadata or handshake. The earlier independent probe ran on the opposite PC, so its guest-side Steam URL was not measured.
+
+## Reading lobby metadata
+
+The probe reports the key names and value lengths returned by GetLobbyDataByIndex, the member limit, and whether GetLobbyGameServer finds a server association. A fresh independent private lobby reported zero metadata fields, a four-member limit and no associated game server.
+
+To inspect the retail control, accept the private host's Steam invitation on this PC and keep the host online. Run the same probe with --inspect-invited followed by the path to Steam/logs/console_log.txt. This mode reads the latest accepted SnowRunner join URL locally, requests fresh data through Steam, and waits for a successful lobby-level LobbyDataUpdate callback before enumerating fields. It does not join, invite, or modify the lobby. An unavailable-lobby callback was observed for the previous Alaska invitation. This provides no measurement of that lobby's field count.

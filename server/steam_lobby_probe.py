@@ -1,7 +1,9 @@
 """Private Steam lobby discovery experiment for the licensed Windows installation."""
 import argparse
 import ctypes as c
+import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -14,7 +16,71 @@ class LobbyCreated(c.Structure):
     _fields_ = [("result", c.c_int32), ("lobby", c.c_uint64)]
 
 
-def run(bin_dir, seconds, invite_friend):
+class Callback(c.Structure):
+    _fields_ = [("user", c.c_int), ("kind", c.c_int), ("data", c.c_void_p), ("size", c.c_int)]
+
+
+class LobbyDataUpdate(c.Structure):
+    _fields_ = [("lobby", c.c_uint64), ("member", c.c_uint64), ("success", c.c_uint8)]
+
+
+def describe_lobby(bind, mm, lobby):
+    ptr, u64, integer = c.c_void_p, c.c_uint64, c.c_int
+
+    def method(name, result, *extra):
+        return bind("SteamAPI_ISteamMatchmaking_" + name, result, ptr, u64, *extra)
+
+    count = method("GetLobbyDataCount", integer)(mm, lobby)
+    by_index = method("GetLobbyDataByIndex", c.c_bool, integer, ptr, integer, ptr, integer)
+    fields = []
+    for index in range(count):
+        key, value = c.create_string_buffer(256), c.create_string_buffer(8192)
+        if not by_index(mm, lobby, index, key, len(key), value, len(value)):
+            raise RuntimeError("Lobby metadata enumeration failed")
+        label = key.value.decode("utf-8", "replace")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.-]{0,63}", label) or re.search(r"\d{6}", label):
+            label = "<opaque key>"
+        fields.append({"key": label, "value_bytes": len(value.value)})
+    ip, port, server = c.c_uint32(), c.c_uint16(), u64()
+    associated = method("GetLobbyGameServer", c.c_bool, ptr, ptr, ptr)(
+        mm, lobby, c.byref(ip), c.byref(port), c.byref(server))
+    return {"fields": fields, "member_limit": method("GetLobbyMemberLimit", integer)(mm, lobby),
+            "associated_game_server": associated}
+
+
+def inspect_invited_lobby(bind, mm, console_log):
+    # Use only the latest SnowRunner invite accepted on this PC. Never print the URL.
+    matches = re.findall(r"ExecuteSteamURL: \"steam://joinlobby/1465360/(\d+)/",
+                         console_log.read_text(encoding="utf-8", errors="replace"))
+    if not matches:
+        raise RuntimeError("No accepted SnowRunner lobby invitation found")
+    lobby = int(matches[-1])
+    bind("SteamAPI_ManualDispatch_Init", None)()
+    pipe = bind("SteamAPI_GetHSteamPipe", c.c_int)()
+    frame = bind("SteamAPI_ManualDispatch_RunFrame", None, c.c_int)
+    next_callback = bind("SteamAPI_ManualDispatch_GetNextCallback", c.c_bool, c.c_int, c.POINTER(Callback))
+    free = bind("SteamAPI_ManualDispatch_FreeLastCallback", None, c.c_int)
+    if not bind("SteamAPI_ISteamMatchmaking_RequestLobbyData", c.c_bool, c.c_void_p, c.c_uint64)(mm, lobby):
+        raise RuntimeError("Steam declined the metadata request")
+    deadline = time.monotonic() + 15
+    callback = Callback()
+    while time.monotonic() < deadline:
+        frame(pipe)
+        while next_callback(pipe, c.byref(callback)):
+            try:
+                if callback.kind == 505 and callback.size > LobbyDataUpdate.success.offset:
+                    update = LobbyDataUpdate.from_address(callback.data)
+                    if update.lobby == lobby == update.member:
+                        if not update.success:
+                            raise RuntimeError("Steam reported the invited lobby unavailable")
+                        return describe_lobby(bind, mm, lobby)
+            finally:
+                free(pipe)
+        time.sleep(0.05)
+    raise TimeoutError("No matching Steam lobby metadata update arrived")
+
+
+def run(bin_dir, seconds, invite_friend, inspect_log=None):
     steam = c.CDLL(str((bin_dir / "steam_api64.dll").resolve()))
 
     def bind(name, result, *arguments):
@@ -39,6 +105,9 @@ def run(bin_dir, seconds, invite_friend):
             raise RuntimeError("Unexpected Steam application context")
         if not bind("SteamAPI_ISteamApps_BIsSubscribedApp", c.c_bool, ptr, c.c_uint32)(apps, APP_ID):
             raise RuntimeError("Steam did not confirm the SnowRunner subscription")
+        if inspect_log:
+            print(json.dumps(inspect_invited_lobby(bind, mm, inspect_log)), flush=True)
+            return
         create = bind("SteamAPI_ISteamMatchmaking_CreateLobby", u64, ptr, integer, integer)
         leave = bind("SteamAPI_ISteamMatchmaking_LeaveLobby", None, ptr, u64)
         members = bind("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", integer, ptr, u64)
@@ -65,6 +134,7 @@ def run(bin_dir, seconds, invite_friend):
             raise RuntimeError(f"Private lobby creation returned EResult {result.result}")
         lobby = result.lobby
         print("Steam confirmed private lobby creation for app 1465360", flush=True)
+        print(json.dumps(describe_lobby(bind, mm, lobby)), flush=True)
         if invite_friend:
             friends = bind("SteamAPI_SteamFriends_v017", ptr)()
             if not friends:
@@ -101,8 +171,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bin_dir", type=Path, help="SnowRunner/Sources/Bin")
     parser.add_argument("--seconds", type=int, default=180)
-    parser.add_argument("--invite-friend", help="Send one private invite to this exact display name")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--invite-friend", help="Send one private invite to this exact display name")
+    mode.add_argument("--inspect-invited", type=Path, help="Read latest accepted SnowRunner lobby from this Steam console log")
     args = parser.parse_args()
     if args.seconds <= 0:
         parser.error("Duration must be positive")
-    run(args.bin_dir, args.seconds, args.invite_friend)
+    run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited)
