@@ -9,3 +9,9 @@ __pycache__/
 *.dat
 *.vdf
 research/save_inventory.json
+
+*.pcap
+*.pcapng
+*.etl
+*.dmp
+.venv/

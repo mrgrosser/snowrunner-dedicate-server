@@ -1,0 +1,3 @@
+# Architecture decisions
+
+Keep game-compatible transport and world storage independent. Defer the implementation language and simulation ownership until a real-client handshake identifies the required host responsibilities. Retain the read-only Python save inspector. Use the licensed client to collect reference behavior. If the native host path stalls, evaluate a minimal PC plugin using SnowLoader game-state and level APIs, with a separate independent process. A successful telemetry exchange would validate an integration seam only. World loading, movement replication and server ownership require separate tests.
