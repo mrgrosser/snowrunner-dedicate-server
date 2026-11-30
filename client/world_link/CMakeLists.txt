@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(world_link LANGUAGES CXX)
+add_library(world_link SHARED script.cpp)
+target_compile_features(world_link PRIVATE cxx_std_20)
+target_include_directories(world_link PRIVATE "${SNOWLOADER_SOURCE}/include")
+target_compile_definitions(world_link PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(world_link PRIVATE ws2_32 bcrypt)
