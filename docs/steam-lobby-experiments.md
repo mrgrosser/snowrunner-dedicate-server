@@ -1,0 +1,28 @@
+# Steam private lobby experiments
+
+## Retail host trace
+
+On Windows with Steam signed in, exit SnowRunner and install frida==17.5.1 in the diagnostic Python environment. Run:
+
+    python tools/trace_steam_calls.py "C:\Program Files (x86)\Steam\steam.exe" --seconds 240
+
+The observer follows the normal Steam launch and counts entry to selected exports. Verify all four server hooks report as instrumented and the startup controls fire. Select Start Co-op, the Black River test slot, Create Game, Private, and Start Co-op. Check the host party in the garage before interpreting counts.
+
+Build 26218478, crossplay off, fresh launch, one private lobby, zero guests. At 17:29:29 UTC both DLL observers were installed before the calls to SteamAPI_RestartAppIfNecessary and SteamAPI_Init. Each control fired once. At 17:31:44 UTC the party showed one host and three vacant slots and SteamAPI_RunCallbacks had fired 3,365 times. At the last five-second sample it had fired 4,165 times. The following counters stayed zero throughout observation:
+
+- SteamInternal_GameServer_Init
+- SteamGameServer_RunCallbacks
+- SteamGameServer_GetHSteamUser
+- SteamInternal_FindOrCreateGameServerInterface
+
+EOS_Lobby_CreateLobby, EOS_Sessions_CreateSessionModification and EOS_Sessions_UpdateSession also stayed at zero. Other interfaces, crossplay and guest arrival remain outside this measurement. These counters cover the named export entry points from attachment through the last sample. The observer attaches to a process after creation and cannot measure execution before attachment.
+
+## Independent lobby
+
+With the retail game closed, use 64-bit Windows Python and the installed Steam library from the licensed game. Keep Steam signed in.
+
+    python server/steam_lobby_probe.py "C:\Program Files (x86)\Steam\steamapps\common\SnowRunner\Sources\Bin" --seconds 3
+
+In a live smoke test, Steam confirmed the app ID and subscription, returned a successful LobbyCreated result for a private four-member lobby, and reported one member (the probe account). The probe left the lobby and shut down. The account is required for this discovery experiment. The process has no simulation or persistent world.
+
+For a coordinated stock guest test, add --invite-friend with the authorized Steam friend's exact display name and allow sufficient time with --seconds 600. Record the guest screen, any member-count change, departure and observed errors. A lobby join measures discovery only. A failure in this minimal lobby does not rule out native compatibility. No game-specific metadata or world protocol is implemented. Keep local Steam SDK diagnostic output private because the SDK may print account identifiers.

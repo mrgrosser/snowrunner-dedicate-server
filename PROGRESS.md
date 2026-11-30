@@ -15,3 +15,5 @@ Reconnect checked before deployment. Guest reported the ZiKZ in storage and the 
 Redeployment completed the reference guest truck cycle. Both clients showed 100% beside the garage after deployment. Pre-exit fuel was 98% by the shed. The point of refueling and instance identity remain open. Next session-lifecycle experiment: observe what the connected guest sees when the reference host exits.
 
 Orderly host-exit reference test complete. Both clients showed Session Complete. Native connectivity investigation now has an executable import inventory and a specific target: observe whether Steam game-server initialization occurs during startup or private host creation. Independent discovery and application data exchange remain unverified.
+
+Live instrumentation recorded zero entries to the four named Steam game-server exports through private host creation. A separate CPU-only process created an invite-only Steam lobby under the licensed app ID with SnowRunner closed. First stock guest invitation pending. See docs/steam-lobby-experiments.md for counts and reproduction. Milestone 2 remains open.
