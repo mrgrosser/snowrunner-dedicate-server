@@ -7,3 +7,5 @@ Read docs/environment.md and docs/session-lifecycle.md to repeat the test. The b
 Private reference guest join verified on the host roster with a ZiKZ 5368. The joined-state save snapshot parsed successfully. Next capture a controlled parking location while the guest remains connected, then observe what happens to that vehicle on disconnect and reconnect.
 
 The parked guest truck was visible on both maps. A validated pre-disconnect save copy is local. Next observe the host map immediately after guest exit and before reconnect.
+
+Guest exit observed. The guest-supplied ZiKZ disappeared from the host map and vehicle list. The sampled host campaign and decoded level matched the parked snapshot. Next check the same session after guest reconnect, before the guest deploys a vehicle.
