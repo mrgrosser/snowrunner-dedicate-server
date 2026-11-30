@@ -23,3 +23,5 @@ First stock guest invitation delivered and clicked. The probe observed one membe
 The reversed retail control reached the North Port garage from a Steam chat invite. The receiving Steam client recorded a joinlobby URL at acceptance. Next compare the public lobby data exposed by a retail host with the independent lobby before repeating the stock-client test.
 
 The new Steam metadata reader measured zero fields, four slots and no Steam game-server association on a fresh probe lobby. Steam reported the previous Alaska invite's lobby unavailable. The retail field comparison requires a live retail lobby.
+
+Live retail metadata comparison complete. Retail North Port and the independent probe matched on enumerable lobby fields (zero), member limit (four) and Steam game-server association (absent). A seeded field passed a positive control. The inviter had a separate cached rich-presence key named hydraUID. Whether it participates in joining remains open.

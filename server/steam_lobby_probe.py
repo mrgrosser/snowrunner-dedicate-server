@@ -37,10 +37,7 @@ def describe_lobby(bind, mm, lobby):
         key, value = c.create_string_buffer(256), c.create_string_buffer(8192)
         if not by_index(mm, lobby, index, key, len(key), value, len(value)):
             raise RuntimeError("Lobby metadata enumeration failed")
-        label = key.value.decode("utf-8", "replace")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.-]{0,63}", label) or re.search(r"\d{6}", label):
-            label = "<opaque key>"
-        fields.append({"key": label, "value_bytes": len(value.value)})
+        fields.append({"key": safe_label(key.value), "value_bytes": len(value.value)})
     ip, port, server = c.c_uint32(), c.c_uint16(), u64()
     associated = method("GetLobbyGameServer", c.c_bool, ptr, ptr, ptr)(
         mm, lobby, c.byref(ip), c.byref(port), c.byref(server))
@@ -48,13 +45,31 @@ def describe_lobby(bind, mm, lobby):
             "associated_game_server": associated}
 
 
+def safe_label(raw):
+    label = (raw or b"").decode("utf-8", "replace")
+    if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.-]{0,63}", label) and not re.search(r"\d{6}", label):
+        return label
+    return "<opaque key>"
+
+
+def presence_keys(bind, user):
+    ptr, u64, integer = c.c_void_p, c.c_uint64, c.c_int
+    friends = bind("SteamAPI_SteamFriends_v017", ptr)()
+    if not friends:
+        raise RuntimeError("Steam friends interface unavailable")
+    count = bind("SteamAPI_ISteamFriends_GetFriendRichPresenceKeyCount", integer, ptr, u64)
+    key_at = bind("SteamAPI_ISteamFriends_GetFriendRichPresenceKeyByIndex", c.c_char_p, ptr, u64, integer)
+    keys = [key_at(friends, user, i) for i in range(count(friends, user))]
+    return sorted(safe_label(key) for key in keys)
+
+
 def inspect_invited_lobby(bind, mm, console_log):
     # Use only the latest SnowRunner invite accepted on this PC. Never print the URL.
-    matches = re.findall(r"ExecuteSteamURL: \"steam://joinlobby/1465360/(\d+)/",
+    matches = re.findall(r"ExecuteSteamURL: \"steam://joinlobby/1465360/(\d+)/(\d+)",
                          console_log.read_text(encoding="utf-8", errors="replace"))
     if not matches:
         raise RuntimeError("No accepted SnowRunner lobby invitation found")
-    lobby = int(matches[-1])
+    lobby, inviter = map(int, matches[-1])
     bind("SteamAPI_ManualDispatch_Init", None)()
     pipe = bind("SteamAPI_GetHSteamPipe", c.c_int)()
     frame = bind("SteamAPI_ManualDispatch_RunFrame", None, c.c_int)
@@ -73,14 +88,16 @@ def inspect_invited_lobby(bind, mm, console_log):
                     if update.lobby == lobby == update.member:
                         if not update.success:
                             raise RuntimeError("Steam reported the invited lobby unavailable")
-                        return describe_lobby(bind, mm, lobby)
+                        result = describe_lobby(bind, mm, lobby)
+                        result["cached_inviter_presence_keys"] = presence_keys(bind, inviter)
+                        return result
             finally:
                 free(pipe)
         time.sleep(0.05)
     raise TimeoutError("No matching Steam lobby metadata update arrived")
 
 
-def run(bin_dir, seconds, invite_friend, inspect_log=None):
+def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
     steam = c.CDLL(str((bin_dir / "steam_api64.dll").resolve()))
 
     def bind(name, result, *arguments):
@@ -135,6 +152,14 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None):
         lobby = result.lobby
         print("Steam confirmed private lobby creation for app 1465360", flush=True)
         print(json.dumps(describe_lobby(bind, mm, lobby)), flush=True)
+        if verify_reader:
+            set_data = bind("SteamAPI_ISteamMatchmaking_SetLobbyData", c.c_bool, ptr, u64, c.c_char_p, c.c_char_p)
+            if not set_data(mm, lobby, b"reader_control", b"ok"):
+                raise RuntimeError("Steam declined the positive control field")
+            expected = {"key": "reader_control", "value_bytes": 2}
+            if expected not in describe_lobby(bind, mm, lobby)["fields"]:
+                raise RuntimeError("Metadata reader missed the positive control")
+            print("Positive control field verified", flush=True)
         if invite_friend:
             friends = bind("SteamAPI_SteamFriends_v017", ptr)()
             if not friends:
@@ -174,7 +199,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--invite-friend", help="Send one private invite to this exact display name")
     mode.add_argument("--inspect-invited", type=Path, help="Read latest accepted SnowRunner lobby from this Steam console log")
+    mode.add_argument("--verify-reader", action="store_true", help="Set and read a diagnostic field on a disposable probe lobby")
     args = parser.parse_args()
     if args.seconds <= 0:
         parser.error("Duration must be positive")
-    run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited)
+    run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited, args.verify_reader)
