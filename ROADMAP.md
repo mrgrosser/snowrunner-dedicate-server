@@ -4,7 +4,7 @@
 |---|---|---|
 | 0. Baseline | Identify retail build, reproduce validation and prior inspector tests, initialize Steam client | Complete |
 | 1. Session architecture | Two licensed clients exercise private create, join, guest leave and host exit. Identify discovery and world authority | In progress |
-| 2. Connectivity | Independent host exchanges identifiable application state with an actual client and handles reconnect | Open |
+| 2. Connectivity | Independent host exchanges identifiable application state with an actual client and handles reconnect | Passed locally with the PC extension; stock join and remote hosting remain open |
 | 3. Persistence | Transactional world and entity model survives restart | Complete, including copied retail garage descriptor |
 | 4. Replication | Real truck moves, disconnects and returns at committed transform | Open |
 | 5. Multiplayer | Two independent players interact with the same persistent world | Open |
