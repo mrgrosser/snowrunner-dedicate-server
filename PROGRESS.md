@@ -17,3 +17,7 @@ Redeployment completed the reference guest truck cycle. Both clients showed 100%
 Orderly host-exit reference test complete. Both clients showed Session Complete. Native connectivity investigation now has an executable import inventory and a specific target: observe whether Steam game-server initialization occurs during startup or private host creation. Independent discovery and application data exchange remain unverified.
 
 Live instrumentation recorded zero entries to the four named Steam game-server exports through private host creation. A separate CPU-only process created an invite-only Steam lobby under the licensed app ID with SnowRunner closed. First stock guest invitation pending. See docs/steam-lobby-experiments.md for counts and reproduction. Milestone 2 remains open.
+
+First stock guest invitation delivered and clicked. The probe observed one member through the post-click check and the guest did not enter a world. Next compare a retail private invite with the observable PC as guest. Stock-client compatibility remains open.
+
+The reversed retail control reached the North Port garage from a Steam chat invite. The receiving Steam client recorded a joinlobby URL at acceptance. Next compare the public lobby data exposed by a retail host with the independent lobby before repeating the stock-client test.
