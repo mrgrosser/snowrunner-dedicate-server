@@ -26,3 +26,5 @@ After the guest reported returning to the main menu and confirmed the ZiKZ came 
 On reconnect, before redeployment, the guest reported the ZiKZ in Truck Storage. The host map showed a count of two at the garage entrance. The previous shed location was empty and the Trucks & Trailers list contained only the Fleetstar and the two trailers. In this run the guest retained access to the model while its parked location did not return on reconnect. Instance identity, configuration and fuel retention remain unverified.
 
 After manual redeployment the guest reported 100% fuel. Selecting ZiKZ 5368 in the host map list centered the truck beside the Black River garage and displayed 100% in its tooltip. The former shed location remained empty. Fuel was 98% in the guest screenshot before exit. The two readings bracket disconnect, storage, reconnect and garage deployment, so they cannot identify when the fuel changed.
+
+The reference host returned to the main menu with the guest deployed. Both clients displayed Session Complete. The guest screenshot confirms that this orderly exit ended the guest session. Crash or network-loss behavior remains untested.
