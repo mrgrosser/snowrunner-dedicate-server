@@ -24,6 +24,78 @@ class LobbyDataUpdate(c.Structure):
     _fields_ = [("lobby", c.c_uint64), ("member", c.c_uint64), ("success", c.c_uint8)]
 
 
+class LobbyMemberChange(c.Structure):
+    _fields_ = [("lobby", c.c_uint64), ("member", c.c_uint64),
+                ("actor", c.c_uint64), ("flags", c.c_uint32)]
+
+
+def observe_peer(bind, mm, lobby, guest, seconds, verify):
+    """Observe only the invitee's Steam P2P session and packets on channels 0..7."""
+    ptr, u64, integer = c.c_void_p, c.c_uint64, c.c_int
+    net = bind("SteamAPI_SteamNetworking_v006", ptr)()
+    if not net:
+        raise RuntimeError("Legacy Steam P2P interface unavailable")
+    accept = bind("SteamAPI_ISteamNetworking_AcceptP2PSessionWithUser", c.c_bool, ptr, u64)
+    close = bind("SteamAPI_ISteamNetworking_CloseP2PSessionWithUser", c.c_bool, ptr, u64)
+    available = bind("SteamAPI_ISteamNetworking_IsP2PPacketAvailable", c.c_bool, ptr, ptr, integer)
+    read = bind("SteamAPI_ISteamNetworking_ReadP2PPacket", c.c_bool, ptr, ptr, c.c_uint32, ptr, ptr, integer)
+    members = bind("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", integer, ptr, u64)
+    pipe = bind("SteamAPI_GetHSteamPipe", integer)()
+    frame = bind("SteamAPI_ManualDispatch_RunFrame", None, integer)
+    next_event = bind("SteamAPI_ManualDispatch_GetNextCallback", c.c_bool, integer, c.POINTER(Callback))
+    free = bind("SteamAPI_ManualDispatch_FreeLastCallback", None, integer)
+    if verify:
+        send = bind("SteamAPI_ISteamMatchmaking_SendLobbyChatMsg", c.c_bool, ptr, u64, ptr, integer)
+        if not send(mm, lobby, b"control", 7):
+            raise RuntimeError("Local lobby callback control send failed")
+    event = Callback()
+    local_control = False
+    connected = False
+    previous = None
+    deadline = time.monotonic() + seconds
+    try:
+        while time.monotonic() < deadline:
+            frame(pipe)
+            while next_event(pipe, c.byref(event)):
+                try:
+                    if event.kind == 1202 and event.size >= 8:
+                        if c.c_uint64.from_address(event.data).value == guest:
+                            connected = accept(net, guest)
+                            print(f"Invited peer requested Steam P2P; accepted={connected}", flush=True)
+                    elif event.kind == 506 and event.size >= 28:
+                        change = LobbyMemberChange.from_address(event.data)
+                        if change.lobby == lobby and change.member == guest:
+                            print(f"Invited lobby member state flags={change.flags}", flush=True)
+                    elif event.kind == 507 and event.size >= 16:
+                        target, author = (u64 * 2).from_address(event.data)
+                        if target == lobby and author == guest:
+                            print("Invited peer sent a lobby message", flush=True)
+                        if verify and target == lobby:
+                            local_control = True
+                finally:
+                    free(pipe)
+            current = members(mm, lobby)
+            if current != previous:
+                print(f"Lobby member count: {current}", flush=True)
+                previous = current
+            if connected:
+                for channel in range(8):
+                    size = c.c_uint32()
+                    if available(net, c.byref(size), channel) and size.value <= 1024 * 1024:
+                        packet = c.create_string_buffer(max(1, size.value))
+                        sender = u64()
+                        if read(net, packet, len(packet), c.byref(size), c.byref(sender), channel) and sender.value == guest:
+                            print(f"Invited peer packet: channel={channel} bytes={size.value}", flush=True)
+            time.sleep(0.05)
+    finally:
+        if connected:
+            close(net, guest)
+    if verify and not local_control:
+        raise RuntimeError("Missing local lobby callback control")
+    if verify:
+        print("Local lobby message callback verified", flush=True)
+
+
 def describe_lobby(bind, mm, lobby):
     ptr, u64, integer = c.c_void_p, c.c_uint64, c.c_int
 
@@ -127,8 +199,9 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
             return
         create = bind("SteamAPI_ISteamMatchmaking_CreateLobby", u64, ptr, integer, integer)
         leave = bind("SteamAPI_ISteamMatchmaking_LeaveLobby", None, ptr, u64)
-        members = bind("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers", integer, ptr, u64)
-        pump = bind("SteamAPI_RunCallbacks", None)
+        bind("SteamAPI_ManualDispatch_Init", None)()
+        pipe = bind("SteamAPI_GetHSteamPipe", integer)()
+        frame = bind("SteamAPI_ManualDispatch_RunFrame", None, integer)
         completed = bind("SteamAPI_ISteamUtils_IsAPICallCompleted", c.c_bool,
                          ptr, u64, c.POINTER(c.c_bool))
         get_result = bind("SteamAPI_ISteamUtils_GetAPICallResult", c.c_bool,
@@ -141,7 +214,7 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
         while not completed(utils, request, c.byref(failed)):
             if time.monotonic() >= deadline:
                 raise TimeoutError("No private lobby result within 30 seconds")
-            pump()
+            frame(pipe)
             time.sleep(0.05)
         result = LobbyCreated()
         if failed.value or not get_result(utils, request, c.byref(result), c.sizeof(result),
@@ -160,6 +233,7 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
             if expected not in describe_lobby(bind, mm, lobby)["fields"]:
                 raise RuntimeError("Metadata reader missed the positive control")
             print("Positive control field verified", flush=True)
+        guest = None
         if invite_friend:
             friends = bind("SteamAPI_SteamFriends_v017", ptr)()
             if not friends:
@@ -177,15 +251,8 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
             if not invite(mm, lobby, matches[0]):
                 raise RuntimeError("Steam declined the invitation request")
             print("Steam accepted the invitation request", flush=True)
-        deadline = time.monotonic() + seconds
-        previous = None
-        while time.monotonic() < deadline:
-            pump()
-            current = members(mm, lobby)
-            if current != previous:
-                print(f"Lobby member count: {current}", flush=True)
-                previous = current
-            time.sleep(0.05)
+            guest = matches[0]
+        observe_peer(bind, mm, lobby, guest, seconds, verify_reader)
     finally:
         if lobby:
             leave(mm, lobby)

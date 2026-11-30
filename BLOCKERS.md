@@ -1,3 +1,5 @@
 # Blockers
 
 A private reference join requires a second licensed account on a second client. Designate one side host and one guest. The native host interface remains unknown. Installed network DLLs and configuration labels have not yielded a callable server boot path. No stock join or compatibility extension has passed Milestone 2.
+
+The current stock feasibility test uses the installed Steam client and Windows game SDK binary. Linux container operation has not been verified. The intended gameplay server can use a separate transport adapter. A fallback PC extension candidate is Ultimate ASI Loader, SnowLoader and a project-specific script DLL. At upstream SnowLoader revision 35151eb63c4fff2e4ad021e7afb734f13931f78b, the game-state service implements GetLevelName and IsInGame, and the overlay API offers ShowTransientMessage. Those APIs could demonstrate a game-level round trip. Gameplay session joining and replication would require additional integration. No loader is required for the stock-client experiment.
