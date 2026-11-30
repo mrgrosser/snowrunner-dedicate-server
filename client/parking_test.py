@@ -12,7 +12,7 @@ import tempfile
 from join_world import fetch_checkpoint
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from parked_truck import body_frames, candidates, translate
+from parked_truck import body_frames, candidates, orientation_at, translate
 
 
 def inspect_restore(path, kit, target):
@@ -22,7 +22,13 @@ def inspect_restore(path, kit, target):
         frames = candidates(raw).get(identity, {})
         if anchor not in frames:
             return "truck or anchor absent"
-        return f"{math.dist(frames[anchor], position):.2f} m from reserved position"
+        message = f"{math.dist(frames[anchor], position):.2f} m from reserved position"
+        if "orientation" in target:
+            basis = orientation_at(raw, identity, anchor)
+            trace = sum(x*y for x,y in zip(basis, target["orientation"]))
+            angle = math.degrees(math.acos(max(-1, min(1, (trace-1)/2))))
+            message += f", {angle:.2f} degrees from reserved orientation"
+        return message
     print("Current slot:", distance(current))
     backups = sorted((kit / "local-backups").glob(path.name + "-*.bak"),
                      key=lambda file: file.stat().st_mtime_ns, reverse=True)
@@ -34,7 +40,7 @@ def inspect_restore(path, kit, target):
             print("Backup checksum mismatch")
             continue
         try:
-            reconstructed, _ = translate(raw, identity, anchor, position)
+            reconstructed, _ = translate(raw, identity, anchor, position, target.get("orientation"))
         except (ValueError, KeyError) as exc:
             print("Cannot reconstruct the prepared map:", str(exc))
             continue
@@ -48,6 +54,8 @@ def main():
     p.add_argument("--development-remote", type=Path)
     p.add_argument("--reserve", metavar="TRUCK", help="Reserve the position captured before the controlled drive")
     p.add_argument("--inspect", action="store_true", help="Compare the saved map and pre-apply backups without changing them")
+    p.add_argument("--capture-pose", metavar="TRUCK", help="Reserve this truck's current position and orientation")
+    p.add_argument("--pose", action="store_true", help="Use the stored full pose")
     args = p.parse_args()
     if args.reserve:
         frames = json.loads((args.kit / "truck-motion-baseline.json").read_text())[args.reserve]
@@ -63,7 +71,17 @@ def main():
     else:
         remote = Path((args.kit / "reserved-slot-three.txt").read_text(encoding="utf-8-sig").strip())
         path = remote / "2_sts_level_us_01_01.cfg"
-    record = json.loads(fetch_checkpoint(args.kit, "parking"))
+    if args.capture_pose:
+        raw = path.read_bytes()
+        identity = args.capture_pose
+        frames = candidates(raw)[identity]
+        anchor = body_frames(frames)[0]
+        target = {"identity": identity, "map": "level_us_01_01", "anchor": anchor,
+                  "position": frames[anchor], "orientation": orientation_at(raw, identity, anchor)}
+        record = json.loads(fetch_checkpoint(args.kit, "pose", json.dumps(target)))
+        print(f"Captured position and orientation at revision {record['revision']}.")
+        return
+    record = json.loads(fetch_checkpoint(args.kit, "pose" if args.pose else "parking"))
     target = record["target"]
     if target["map"] != "level_us_01_01":
         p.error("Expected Black River parking target")
@@ -72,7 +90,7 @@ def main():
         inspect_restore(path, args.kit, target)
         return
     raw = path.read_bytes()
-    new, count = translate(raw, target["identity"], target["anchor"], target["position"])
+    new, count = translate(raw, target["identity"], target["anchor"], target["position"], target.get("orientation"))
     backup = args.kit / "local-backups" / (path.name + "-" + hashlib.sha256(raw).hexdigest() + ".bak")
     backup.parent.mkdir(exist_ok=True)
     if not backup.exists():

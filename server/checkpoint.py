@@ -40,16 +40,27 @@ def discover(db, world, tower):
     raise ValueError("World is busy, retry")
 
 
-def reserve_parking(db, world, player, target):
-    if (not isinstance(target, dict) or set(target) != {"identity", "map", "anchor", "position"}
+def reserve_parking(db, world, player, target, pose=False):
+    fields = {"identity", "map", "anchor", "position"}
+    if pose:
+        fields.add("orientation")
+    if (not isinstance(target, dict) or set(target) != fields
             or target["map"] != BLACK_RIVER or not isinstance(target["identity"], str)
             or not re.fullmatch("[a-f0-9]{16}", target["identity"])
             or not isinstance(target["anchor"], str) or not re.fullmatch(r"[0-9]{1,4}", target["anchor"])
             or not isinstance(target["position"], list) or len(target["position"]) != 3
             or not all(type(n) in (int, float) and math.isfinite(n) and abs(n) < 10000 for n in target["position"])):
         raise ValueError("Invalid parking record")
+    if pose:
+        matrix = target["orientation"]
+        if not isinstance(matrix, list) or len(matrix) != 9 or not all(type(x) in (float,int) and abs(x)<=1.01 for x in matrix):
+            raise ValueError("Invalid rotation")
+        a,b,c = matrix[:3],matrix[3:6],matrix[6:]
+        cross = [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
+        if max(abs(math.hypot(*axis)-1) for axis in (a,b,c)) > .005 or math.dist(cross,c) > .005:
+            raise ValueError("Expected a right-handed rotation")
     record = dispatch(db, {"op": "get", "world": world})
-    targets = record["state"].setdefault("parking_targets", {})
+    targets = record["state"].setdefault("pose_targets" if pose else "parking_targets", {})
     if player in targets:
         if targets[player] != target:
             raise ValueError("Parking position already reserved")
@@ -131,10 +142,11 @@ def main():
                 return
             if self.path == "/checkpoint":
                 self.reply(manifest(a.directory, a.world))
-            elif self.path == "/parking":
+            elif self.path in ("/parking", "/pose"):
                 with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
                     record = dispatch(db, {"op": "get", "world": a.world})
-                target = record["state"].get("parking_targets", {}).get(self.headers["X-Player"])
+                field = "pose_targets" if self.path == "/pose" else "parking_targets"
+                target = record["state"].get(field, {}).get(self.headers["X-Player"])
                 if target is None:
                     self.send_error(404)
                     return
@@ -151,17 +163,17 @@ def main():
         def do_POST(self):
             if not self.authorized():
                 return
-            if self.path not in ("/discovery", "/parking"):
+            if self.path not in ("/discovery", "/parking", "/pose"):
                 self.send_error(404)
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 1 <= length <= (512 if self.path == "/parking" else 32):
+                if not 1 <= length <= (32 if self.path == "/discovery" else 512):
                     raise ValueError("Invalid length")
                 body = self.rfile.read(length).decode("ascii")
                 with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
-                    if self.path == "/parking":
-                        revision = reserve_parking(db, a.world, self.headers["X-Player"], json.loads(body))
+                    if self.path in ("/parking", "/pose"):
+                        revision = reserve_parking(db, a.world, self.headers["X-Player"], json.loads(body), self.path == "/pose")
                     else:
                         revision = discover(db, a.world, body)
             except ValueError:
