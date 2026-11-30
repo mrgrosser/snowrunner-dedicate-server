@@ -16,3 +16,5 @@ On build 26218478, created a default New Game + campaign in empty slot 1. The Ch
 | 16:48:19 private host, zero guests | 32 | 5 | 8 | 13 |
 
 Both snapshots reported Steam and EOS modules loaded. These counts cannot identify a gameplay port or attribute traffic to an SDK. A local-only copy of the pre-guest campaign and level file passed the save inspector (campaign schema 9, two owned trucks). Guest join, map replication and leave remain pending.
+
+At 17:05:54 UTC, Manage Party showed the host in the garage, a guest in slot 2 with active vehicle ZiKZ 5368, and two empty slots. Crossplay remained off. The host had 32 UDP bindings and TCP counts of 2 established, 8 close-wait and 10 bound. UDP binding count was unchanged from the empty lobby. Copied and parsed the host campaign and Black River state locally. Level-file bytes differed from the pre-guest snapshot. Neither decompressed level file contained the exact ASCII token zikz_5368 (case-insensitive). The display model's internal identifier and ownership still require verification. These observations establish a real guest join to the reference host.
