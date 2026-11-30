@@ -68,3 +68,7 @@ Summer Proving Grounds receiver test, outside co-op. The test scene started in a
 Summer Proving Grounds activation control. After the operator attached the winch and started the second CK1500's engine, the same receiver check found exactly one truck other than the locally controlled pickup within eight metres of the recorded spawn point. Its chassis was 1.394 metres from that point, its action referenced a live physics world, and its post-simulation listener was registered there. Before both interventions the target action was inactive. The experiment does not isolate which intervention activated it. No replay pose was applied.
 
 Winched Proving Grounds control during standalone Alaska replay. All 4,209 recorded frames reached the diagnostic observer in the accelerated loopback test. The recorded anchor travelled up to 77.58 metres from its start. Concurrent readback of the bound pickup produced 575 chassis samples with 0.00064 metres maximum displacement and 0.00058 metres final displacement. The existing replay consumer and game probe are read-only with respect to the vehicle. This establishes the physical baseline while packets flow; a physics-step consumer has yet to apply a frame in-game.
+
+## Phase 2 vehicle control
+
+The unwinched CK1500 spawned 4.572 m from the player in Summer Proving Grounds had a registered physics listener after settling. The one-metre server movement test still needs a game-side command interface. See [native vehicle integration](docs/native-vehicle-integration.md).

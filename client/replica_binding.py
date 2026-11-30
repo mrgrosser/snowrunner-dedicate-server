@@ -12,7 +12,7 @@ import time
 BUILD = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 
 
-def locate(reader, rtti, point, radius, *, watch_replay=None):
+def enumerate_trucks(reader, rtti):
     process = reader.P
     base, size = process.module_base()
     image = rtti.read_module(process, base, size)
@@ -22,7 +22,7 @@ def locate(reader, rtti, point, radius, *, watch_replay=None):
     if not control or process.u64(control) != reader.tc_vt:
         raise RuntimeError("Cannot identify the local player controller")
     selected = process.u64(control + 8)
-    if selected is None:
+    if not selected:
         raise RuntimeError("Cannot read the local player truck")
     matches = []
     for listener in rtti.find_instances(process, listener_type, max_hits=512):
@@ -30,7 +30,7 @@ def locate(reader, rtti, point, radius, *, watch_replay=None):
         if not action or rtti.class_name(process, action) != ".?AVcombineTruckAction@combine@@":
             continue
         truck = process.u64(action + 48)
-        if not truck or truck == selected:
+        if not truck:
             continue
         if process.u64(truck + 104) != action or process.u64(truck + 112) != listener:
             continue
@@ -40,15 +40,38 @@ def locate(reader, rtti, point, radius, *, watch_replay=None):
         if not chassis or rtti.class_name(process, chassis) != ".?AVhkpRigidBody@@":
             continue
         position = process.f32(chassis + 0x1a0, 3)
-        if position is None:
+        if position is None or not all(map(math.isfinite, position)):
             continue
+        matches.append((position, truck, action, listener, chassis))
+    if process.u64(reader.slot) != control or process.u64(control + 8) != selected:
+        raise RuntimeError("Local player changed trucks during selection")
+    return control, selected, matches
+
+
+def survey(reader, rtti):
+    process = reader.P
+    _, selected, trucks = enumerate_trucks(reader, rtti)
+    local_position, = [position for position, truck, *_ in trucks if truck == selected]
+    for position, truck, action, _, chassis in trucks:
+        role = "player" if truck == selected else "separate"
+        forward = process.f32(chassis + 0x170, 3)
+        world = process.u64(action + 16)
+        world_state = ("absent" if world == 0 else "verified" if world and
+                       rtti.class_name(process, world) == ".?AVhkpWorld@@" else "unknown")
+        print(f"{role} xyz={tuple(position)} basis_x={forward} "
+              f"distance={math.dist(local_position, position):.3f} m action_world={world_state}")
+
+
+def locate(reader, rtti, point, radius, *, watch_replay=None):
+    process = reader.P
+    control, selected, trucks = enumerate_trucks(reader, rtti)
+    matches = []
+    for position, truck, action, listener, chassis in trucks:
         distance = math.dist(point, position)
-        if distance <= radius:
+        if truck != selected and distance <= radius:
             matches.append((distance, truck, action, listener, chassis))
     if len(matches) != 1:
         raise RuntimeError(f"Expected one matching truck, found {len(matches)}")
-    if process.u64(reader.slot) != control or process.u64(control + 8) != selected:
-        raise RuntimeError("Local player changed trucks during selection")
     distance, truck, action, listener, chassis = matches[0]
     world = process.u64(action + 16)
     if not world or rtti.class_name(process, world) != ".?AVhkpWorld@@":
@@ -101,12 +124,16 @@ def locate(reader, rtti, point, radius, *, watch_replay=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reader-dir", required=True, type=Path)
-    parser.add_argument("--point", nargs=3, type=float, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--point", nargs=3, type=float)
+    mode.add_argument("--survey", action="store_true", help="List parked trucks and action-world membership")
     parser.add_argument("--radius", type=float, default=2)
     parser.add_argument("--watch-alaska-replay", type=Path,
                         help="Measure this truck while the authenticated Alaska reference replay runs")
     args = parser.parse_args()
-    if not 0 < args.radius <= 8 or not all(map(math.isfinite, args.point)):
+    if args.survey and args.watch_alaska_replay:
+        parser.error("Replay measurement requires --point")
+    if not 0 < args.radius <= 8 or not all(map(math.isfinite, args.point or ())):
         parser.error("Expected a finite point and a radius of at most eight metres")
     sys.path.insert(0, str(args.reader_dir.resolve()))
     import paths
@@ -120,6 +147,9 @@ def main():
     try:
         if not reader.attach():
             raise RuntimeError(reader.status)
+        if args.survey:
+            survey(reader, rtti)
+            return
         distance = locate(reader, rtti, args.point, args.radius, watch_replay=args.watch_alaska_replay)
         print(f"One truck other than the local player's matched within {distance:.3f} m "
               "of the reference point. Its chassis, action and registered physics listener were verified.")
