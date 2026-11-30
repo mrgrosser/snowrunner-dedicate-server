@@ -42,3 +42,7 @@ In a separate development-PC test, the settings download succeeded and staging c
 The guest loaded a retail-created disposable Black River slot with the server hour set to 23. The guest's native map showed Evening 23:09. This was a load-time change. The graphical client ran the simulation.
 
 The guest activated Black River tower US_01_01_W3, saved, and reported the new tower identifier. The independent HTTPS service returned that tower at revision 7 to the development client. The receiver had W3 false before import. It merged the flag, loaded the campaign in retail SnowRunner and retained W3 true with an advanced native save timestamp after autosaving. Fog-of-war and mission completion are separate acceptance checks. Live entity replication and server-owned simulation remain open.
+
+## Vehicle position experiment
+
+The disposable development Black River map contains two distinct CK1500 descriptors with instance identifiers. A read-only comparison found 34 candidate transform matrices in bounded windows following those descriptors. Running both phases of the packaged tool on the same map returned zero displacement for every matched matrix. The candidates still need validation against a controlled drive. The tool keeps its baseline local and reads the guest map from the reserved slot.
