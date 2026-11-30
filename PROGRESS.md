@@ -36,3 +36,9 @@ Milestone 2 connectivity acceptance passed on the extension path. A live retail 
 The second PC's retail client with the guest extension reported `level_main_menu_us19` over authenticated UDP. With the client still at the menu, the operator changed the persistent world's target hour from 23 to 7. The guest polled again at server revision 5 and the player confirmed seeing the new hour and revision in SnowRunner's overlay. This establishes a remote round trip through the actual client. Native clock readback and a server-owned playable map remain open.
 
 In a separate development-PC test, the settings download succeeded and staging created a fourth-slot campaign with Black River and hour 23. The retail Load Game screen still displayed an empty fourth slot. The local Steam remote cache listed only the original campaign file. The cause remains unverified.
+
+## Remote native clock and watchtower checkpoints
+
+The guest loaded a retail-created disposable Black River slot with the server hour set to 23. The guest's native map showed Evening 23:09. This was a load-time change. The graphical client ran the simulation.
+
+The guest activated Black River tower US_01_01_W3, saved, and reported the new tower identifier. The independent HTTPS service returned that tower at revision 7 to the development client. The receiver had W3 false before import. It merged the flag, loaded the campaign in retail SnowRunner and retained W3 true with an advanced native save timestamp after autosaving. Fog-of-war and mission completion are separate acceptance checks. Live entity replication and server-owned simulation remain open.

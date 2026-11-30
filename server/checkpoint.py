@@ -1,0 +1,159 @@
+"""Serve the server-owned world, map, revision and hour over authenticated TLS."""
+import argparse
+import configparser
+import datetime
+import hashlib
+import hmac
+import ipaddress
+import json
+from pathlib import Path
+import secrets
+import sqlite3
+import ssl
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from world_store import dispatch
+
+TOWERS = {f"US_01_01_W{i}" for i in (1, 3, 4, 5, 6, 7, 8, 9)}
+BLACK_RIVER = "level_us_01_01"
+
+
+def discover(db, world, tower):
+    if tower not in TOWERS:
+        raise ValueError("Unknown Black River tower")
+    for _ in range(5):
+        record = dispatch(db, {"op": "get", "world": world})
+        state = record["state"]
+        if state["active_map"] != BLACK_RIVER:
+            raise ValueError("World is on another map")
+        discoveries = state["maps"][BLACK_RIVER]["discovery"]
+        if discoveries.get(tower) is True:
+            return record["revision"]
+        discoveries[tower] = True
+        result = dispatch(db, {"op": "commit", "world": world, "state": state,
+                               "expected_revision": record["revision"]})
+        if "error" not in result:
+            return result["revision"]
+    raise ValueError("World is busy, retry")
+
+
+def init_certificate(directory, host):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    pem = serialization.Encoding.PEM
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SnowRunner private test")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=5))
+            .not_valid_after(now + datetime.timedelta(days=30))
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(host))]), False)
+            .sign(key, hashes.SHA256()))
+    with (directory / "tls.key").open("xb") as f:
+        f.write(key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    with (directory / "host.pem").open("xb") as f:
+        f.write(cert.public_bytes(pem))
+
+
+def manifest(directory, world):
+    with closing(sqlite3.connect(directory / "world.sqlite")) as db:
+        record = dispatch(db, {"op": "get", "world": world})
+    state = record["state"]
+    return json.dumps({"world": world, "revision": record["revision"],
+                       "level": state["active_map"], "hour": state["clock_hour"]}).encode()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--directory", type=Path, required=True)
+    p.add_argument("--world", default="expedition")
+    p.add_argument("--host", required=True)
+    p.add_argument("--port", type=int, default=37623)
+    a = p.parse_args()
+    if not (a.directory / "host.pem").exists():
+        init_certificate(a.directory, a.host)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(a.directory / "host.pem", a.directory / "tls.key")
+    credentials = {}
+    for ini in a.directory.glob("*.ini"):
+        cfg = configparser.ConfigParser()
+        cfg.read(ini)
+        key = bytes.fromhex(cfg["world"]["key"])
+        credentials[cfg["world"]["player"]] = hmac.digest(key, b"checkpoint-v1", hashlib.sha256).hex()
+
+    class Download(BaseHTTPRequestHandler):
+        def authorized(self):
+            player = self.headers.get("X-Player", "")
+            token = self.headers.get("Authorization", "")
+            if player not in credentials or not secrets.compare_digest(
+                    token.encode(), ("Bearer " + credentials[player]).encode()):
+                self.send_error(403)
+                return False
+            return True
+
+        def reply(self, data):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if not self.authorized():
+                return
+            if self.path == "/checkpoint":
+                self.reply(manifest(a.directory, a.world))
+            elif self.path == "/discovery":
+                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
+                    record = dispatch(db, {"op": "get", "world": a.world})
+                flags = record["state"]["maps"].get(BLACK_RIVER, {}).get("discovery", {})
+                self.reply(json.dumps({"revision": record["revision"], "level": BLACK_RIVER,
+                                       "towers": sorted(k for k in TOWERS if flags.get(k) is True)}).encode())
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            if not self.authorized():
+                return
+            if self.path != "/discovery":
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= length <= 32:
+                    raise ValueError("Invalid length")
+                tower = self.rfile.read(length).decode("ascii")
+                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
+                    revision = discover(db, a.world, tower)
+            except ValueError:
+                self.send_error(400)
+                return
+            self.reply(json.dumps({"revision": revision, "tower": tower}).encode())
+
+        def log_message(self, *args):
+            pass
+
+    class Service(ThreadingHTTPServer):
+        def get_request(self):
+            sock, addr = super().get_request()
+            sock.settimeout(5)
+            return sock, addr
+
+    with Service((a.host, a.port), Download) as server:
+        # Wrap accepted sockets in their worker threads so idle handshakes
+        # cannot block other clients.
+        class TLSDownload(Download):
+            def setup(self):
+                self.request = ctx.wrap_socket(self.request, server_side=True)
+                super().setup()
+        server.RequestHandlerClass = TLSDownload
+        print(f"Serving private world checkpoint on HTTPS {a.port}", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
