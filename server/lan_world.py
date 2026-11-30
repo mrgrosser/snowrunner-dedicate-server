@@ -132,7 +132,7 @@ def main():
         endpoint = WorldEndpoint(db, a.world, keys)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.bind((a.host, a.port))
-            print(f"World {a.world} listening on UDP {a.port}", flush=True)
+            print(f"World {a.world} listening on UDP {sock.getsockname()[1]}", flush=True)
             while True:
                 data, addr = sock.recvfrom(2048)
                 reply = endpoint.handle(data, time.time())
