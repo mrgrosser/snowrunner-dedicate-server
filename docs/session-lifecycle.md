@@ -5,3 +5,14 @@ Observed on build 26218478: Steam launch -> first-run notice -> main menu -> Sta
 Use a separate test campaign on each account. From each interactive Windows session run ./tools/observe-session.ps1 -Phase menu. Create a private session in the reference host, record private-host, then have the other licensed account join. Record guest-joined on both computers. Move one identifiable truck, have the guest leave, record guest-left, then exit the host and repeat after restarting. Compare copied host and guest saves at each stage using the existing inspector. Also test host exit while the guest remains connected. Keep private invites outside the repo.
 
 Record whether a map actually loaded, which player owned the truck, and what each client displayed. Match timestamps to the observed screen. The observer returns counts and loaded modules only. Determining direct versus relay or identifying application messages needs additional evidence.
+
+## First private host, 30 November 2026
+
+On build 26218478, created a default New Game + campaign in empty slot 1. The Chevrolet CK1500 spawned inside the Black River garage. Returning to the main menu saved the campaign. Start Co-op then accepted slot 1. Create Game defaulted to Public. Switched to Private, kept four slots and Mod Trucks off, and started the session. The client displayed Searching for a Session, loaded Black River and returned to the garage. Manage Party showed one starred host, three empty slots and an Invite action. Crossplay was disabled throughout.
+
+| UTC phase | UDP bindings | TCP established | TCP close-wait | TCP bound |
+|---|---:|---:|---:|---:|
+| 16:46:54 menu | 31 | 2 | 8 | 10 |
+| 16:48:19 private host, zero guests | 32 | 5 | 8 | 13 |
+
+Both snapshots reported Steam and EOS modules loaded. These counts cannot identify a gameplay port or attribute traffic to an SDK. A local-only copy of the pre-guest campaign and level file passed the save inspector (campaign schema 9, two owned trucks). Guest join, map replication and leave remain pending.
