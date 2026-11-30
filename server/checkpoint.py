@@ -6,6 +6,8 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
+import re
 from pathlib import Path
 import secrets
 import sqlite3
@@ -36,6 +38,28 @@ def discover(db, world, tower):
         if "error" not in result:
             return result["revision"]
     raise ValueError("World is busy, retry")
+
+
+def reserve_parking(db, world, player, target):
+    if (not isinstance(target, dict) or set(target) != {"identity", "map", "anchor", "position"}
+            or target["map"] != BLACK_RIVER or not isinstance(target["identity"], str)
+            or not re.fullmatch("[a-f0-9]{16}", target["identity"])
+            or not isinstance(target["anchor"], str) or not re.fullmatch(r"[0-9]{1,4}", target["anchor"])
+            or not isinstance(target["position"], list) or len(target["position"]) != 3
+            or not all(type(n) in (int, float) and math.isfinite(n) and abs(n) < 10000 for n in target["position"])):
+        raise ValueError("Invalid parking record")
+    record = dispatch(db, {"op": "get", "world": world})
+    targets = record["state"].setdefault("parking_targets", {})
+    if player in targets:
+        if targets[player] != target:
+            raise ValueError("Parking position already reserved")
+        return record["revision"]
+    targets[player] = target
+    result = dispatch(db, {"op": "commit", "world": world, "state": record["state"],
+                           "expected_revision": record["revision"]})
+    if "error" in result:
+        raise ValueError("Retry parking reservation")
+    return result["revision"]
 
 
 def init_certificate(directory, host):
@@ -107,6 +131,14 @@ def main():
                 return
             if self.path == "/checkpoint":
                 self.reply(manifest(a.directory, a.world))
+            elif self.path == "/parking":
+                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
+                    record = dispatch(db, {"op": "get", "world": a.world})
+                target = record["state"].get("parking_targets", {}).get(self.headers["X-Player"])
+                if target is None:
+                    self.send_error(404)
+                    return
+                self.reply(json.dumps({"revision": record["revision"], "target": target}).encode())
             elif self.path == "/discovery":
                 with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
                     record = dispatch(db, {"op": "get", "world": a.world})
@@ -119,20 +151,23 @@ def main():
         def do_POST(self):
             if not self.authorized():
                 return
-            if self.path != "/discovery":
+            if self.path not in ("/discovery", "/parking"):
                 self.send_error(404)
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 1 <= length <= 32:
+                if not 1 <= length <= (512 if self.path == "/parking" else 32):
                     raise ValueError("Invalid length")
-                tower = self.rfile.read(length).decode("ascii")
+                body = self.rfile.read(length).decode("ascii")
                 with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
-                    revision = discover(db, a.world, tower)
+                    if self.path == "/parking":
+                        revision = reserve_parking(db, a.world, self.headers["X-Player"], json.loads(body))
+                    else:
+                        revision = discover(db, a.world, body)
             except ValueError:
                 self.send_error(400)
                 return
-            self.reply(json.dumps({"revision": revision, "tower": tower}).encode())
+            self.reply(json.dumps({"revision": revision}).encode())
 
         def log_message(self, *args):
             pass

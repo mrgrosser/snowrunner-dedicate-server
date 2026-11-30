@@ -16,7 +16,7 @@ GUID = re.compile(rb"\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}\0"
 MATRIX = struct.Struct("<16f")
 
 
-def candidates(raw):
+def candidates(raw, starts=None):
     data = decode_map(raw)
     records = {}
     for match in re.finditer(struct.pack("<H", len(MODEL)) + MODEL, data):
@@ -34,6 +34,8 @@ def candidates(raw):
         if identity in records:
             raise ValueError("Ambiguous duplicate CK1500 identity")
         frames = {}
+        if starts is not None:
+            starts[identity] = start
         # Search a bounded window following the descriptor. Matrix candidates
         # are provisional until they track the player's measured movement.
         for offset in range(guid.end(), min(len(data) - MATRIX.size + 1, start + 4096)):
