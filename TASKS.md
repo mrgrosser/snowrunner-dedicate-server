@@ -1,15 +1,16 @@
 # Milestone 5A work queue
 
-Active objective: move an independently identified CK1500 one metre from an authenticated server command and verify both trucks after settling, twice.
+Active objectives: verify unattended transitions in retail SnowRunner and move an independently identified CK1500 one metre from an authenticated server command, verifying both trucks after settling twice.
 
 | Order | Work | Status |
 |---|---|---|
-| 1 | Exercise a stock relocation and check its execution path | Active. Inspect the running scene and exercise a stock action in the disposable environment. |
-| 2 | Create an engine-managed movement event for a non-player truck | Pending. Check the shipped editor and its data schemas for an authorable event with a truck reference and transform. |
-| 3 | Connect a server command to the game-owned event | Pending a working event. |
+| 1 | Exercise a stock relocation and check its execution path | Garage recovery observed. The original chassis binding became invalid. The underlying move call remains unknown. |
+| 2 | Create an engine-managed movement event for a non-player truck | Centred yard verified in slot 3. Pack the isolated descriptor probe and inspect the archive for a supported scene binding. |
+| 3 | Connect a server command to the game-owned event | Absolute +X command tested over authenticated loopback HTTPS. Game-owned execution pending. |
 | 4 | Build a receiver with authentication, build and lifetime checks | Pending a validated dispatch path. |
 | 5 | Repeat the one-metre test with independent readback and visual confirmation | Pending. Zero passes. |
 | 6 | Play the Alaska recording through the working receiver | Pending 5A. |
+| Parallel | Unattended game navigation | Test the eight requested transitions with managed inputs and verify each destination on screen. |
 
 The existing active unwinched truck and completed observations are documented in docs/native-vehicle-integration.md. The earlier read-only replay delivered all frames while the pickup drifted less than a millimetre. The inspector in tools/inspect_truck_scripts.py distinguishes the stock blueprint from the native movement declaration. Current implementation files also include client/replica_binding.py and client/world_link/script.cpp.
 
@@ -32,3 +33,16 @@ The existing active unwinched truck and completed observations are documented in
 - The original local scenario loaded in empty slot 3. The trucks overlapped visually. Live survey measured player (10.282, 21.091, 9.969) and separate (10.016, 20.727, 9.995), 0.452 m apart. Excluded the run before command dispatch. Created a separate level_sr_center_yard editor source with active X=4, replica X=-4, both Z=1. Pack this source, then open the scenario in an empty slot and survey again. The editor did not respond while Zone Settings remained open. No new acceptance passes.
 - Centred yard packed and independently checked in the PAK. The corrected scenario is selected in the retail client. All four slots are occupied. Slot 3 contains the overlapping-truck test created in this run. Await overwrite permission for slot 3, then verify chassis separation and clearance in the running scene.
 - Slot 3 overwrite authorized and completed. The corrected yard passed the stationary baseline on two surveys at 8.007 m. For the next movement attempt, obtain a public actor-property binding or simulation callback that accepts a verified vehicle handle. Declared zone/objective member paths do not reach the transform node. Keep the live yard available. Server move passes remain zero.
+
+### Active unattended interaction and movement workstreams
+
+- The development-only input toolkit lives in tools/game_automation. Build its helper with python tools/game_automation/build_ocr.py. Run its offline guard tests and then exercise each route against the licensed retail client. The map and campaign already exist in slots 3 and 2 respectively; enter only through Load Game.
+- Once the centred yard is active, run client/replica_binding.py with --reader-dir pointing at the local reader checkout and --watch-yard -3.6566 20.7091 1 --seconds 10. It exits 1 if the physical result fails. A four-second negative control returned 80 samples with zero displacement on both chassis.
+- The server and receiver handoff is documented in docs/yard-move.md. Isolated HTTPS delivery and duplicate suppression passed. Invoke the game-side consumer only when an engine-owned action can be reached and the live binding revalidated immediately before application.
+- Next authoring experiment: pack level_sr_descriptor_probe with the stock editor PC-only button and run tools/inspect_descriptor_probe.py against the local Media directory. See docs/blueprint-authoring.md for the inert descriptors and named controls. This test has no save slot requirement.
+- Completed the isolated descriptor pack. All 23 packaged members were inspected. Both truck IDs were present; neither descriptor nor plain-text control was included.
+- Prepare the public truck-delivery restart experiment in the centred yard package. Back up its authored mod sources and PAK, update those mod assets only, and load existing slot 3 via Load Game. Verify the contract appears. Arm the independent observer before a stock restart; require continuous binding through the restart and at least two seconds in the resumed driving simulation. A new chassis at the target, a paused clock, or expiring a command during a menu transition cannot establish a passing movement test.
+- Unattended retail acceptance: all eight requested transitions were observed across the baseline yard and Black River garage. Garage pause/map used visible buttons. Original yard had no such footer controls. Slot 3 restored 8.020 m truck separation on the latest load. Continue field-specific controls before marking outdoor game interaction reliable.
+- The first rebuilt contract PAK froze the four save-card previews. Restoring the untouched stock yard restored all four immediately. A copied slot 3 parsed and its compressed map validated. Diagnosed the archive writer normalizing raw filename separators and dropping the editor's final zero alignment. Corrected writer's no-op rebuild exactly matched all 10,043,392 stock bytes.
+- Next executable action: after orderly game exit, hash-check the stock PAK and install the corrected aligned full-contract PAK from staging. Launch through Steam and enter Load Game, compare the catalog and select existing slot 3. If catalog still fails, compare aligned locators-only package; if it succeeds, inspect Contracts and ModMapError, then test the reference under continuous chassis observation. Preserve campaign files throughout.
+- Session handoff: Computer Use reported a physical Escape stop during the optional OSK trial. The real game was last seen running the original centred yard. No OSK key delivery or stock contract restart was observed. All eight requested menu transitions are documented in tools/game_automation/README.md. Fourteen guard tests pass. Next action when managed desktop control is available is an ordinary game exit followed by the aligned full-contract package swap described above. No drive or manual menu navigation is requested.

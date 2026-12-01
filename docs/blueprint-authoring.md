@@ -54,14 +54,19 @@ $installed = Join-Path $media "Mods/$map.pak"
 $stage = Join-Path $media "Mods/$map.staging"
 $stockHash = 'ef2bd30a337812e0b7cc43ef60ff8ce627a52dc596b758c0c8a38f7f4678f6e9'
 if ((Get-FileHash $original).Hash -ne $stockHash) { throw 'Unexpected stock backup' }
-python tools/inspect_yard_restart.py $media --original $original --output $stage
+$control = Join-Path $backup "$map.control.staging"
+python tools/inspect_yard_restart.py $media --original $original --output $control --variant control
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash $control).Hash -ne $stockHash) { throw 'Control differs from stock' }
+python tools/inspect_yard_restart.py $media --original $original --output $stage --variant contract
 if ($LASTEXITCODE -ne 0) { throw 'Staging validation failed' }
 if ((Get-FileHash $installed).Hash -ne $stockHash) { throw 'Installed package changed since backup' }
 [IO.File]::Replace($stage, $installed, [NullString]::Value)
 python tools/inspect_yard_restart.py $media
 ```
 
-The observed fallback package has SHA-256 `75106ac836dd36a0c34651991ac6131875b9f76e9cccc5211ad90819027166be`. A second isolated build reproduced its bytes. The verifier rejected the stock package as stale and refused to overwrite an existing staging destination. The two changed members were `[scene]/data_for_ssl.bin` and `objective_settings.json`. The other 21 members retained their contents, order and ZIP metadata.
+**Real session, original experimental writer.** With the first variant installed, four save cards remained empty across two bounded menu entries. All four cards reappeared when the original mod bytes were restored and the client relaunched. That writer preserved ZIP payloads, but normalized 60 filename separators across the local headers and directory and removed 4,031 trailing zero bytes. Logical ZIP checks concealed these differences. This run established a package-level regression and did not isolate its individual cause.
+
+**Offline control, corrected writer.** The stock pack uses raw Windows filename separators and pads through the next 4,096-byte boundary. With those properties preserved, the zero-change control reproduced all 10,043,392 bytes of the stock archive. The locator-only variant (`--variant locators`) changes only the editor-compiled scene and has SHA-256 `8215270abdfb3bfa09b911056be74152569e1079bc86d8a686ebbfd869ff01d8`. The contract variant changes `[scene]/data_for_ssl.bin` and `objective_settings.json`; its SHA-256 is `0e7763f72868ebcfe945b2e9566e8d8de073c57e4c99fdca01e63a1358ae9ad9`. The other 21 members retain their contents, order and metadata. The verifier rejected a stale stock scene, an incorrect input archive and an existing staging destination. Staging failures leave the destination unchanged.
 
 5. Start the retail game normally. Choose **Load Game** and the existing centred yard in slot 3. Inspect Contracts for **Yard replica restart** and check the timestamp and content of `base/logs/ModMapError.txt` after this load. Arm continuous observation of both chassis before restarting the active objective. Count only a one-metre move of the original replica with its original binding and stationary player in the running simulation. A respawn, change during load, or stale log does not establish that result.
 
@@ -70,7 +75,7 @@ The observed fallback package has SHA-256 `75106ac836dd36a0c34651991ac6131875b9f
 With game and editor closed, reuse the variables above. Restore only the known test variant.
 
 ```powershell
-$variantHash = '75106ac836dd36a0c34651991ac6131875b9f76e9cccc5211ad90819027166be'
+$variantHash = '0e7763f72868ebcfe945b2e9566e8d8de073c57e4c99fdca01e63a1358ae9ad9'
 if ((Get-FileHash $installed).Hash -ne $variantHash) { throw 'Local package has changed' }
 if ((Get-FileHash $original).Hash -ne $stockHash) { throw 'Backup mismatch' }
 [IO.File]::Copy($original, $stage, $false)

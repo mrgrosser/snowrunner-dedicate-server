@@ -3,6 +3,8 @@
 import argparse
 import copy
 import json
+import os
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -13,8 +15,11 @@ MAP = "level_sr_center_yard"
 def inspect(media: Path, archive: Path | None = None) -> None:
     level = media / "levels" / MAP
     with zipfile.ZipFile(archive or media / "Mods" / f"{MAP}.pak") as package:
-        scene = package.read("[scene]/data_for_ssl.bin")
-        objective = package.read("objective_settings.json")
+        entries = {entry.filename.replace("\\", "/"): entry for entry in package.infolist()}
+        if len(entries) != len(package.infolist()):
+            raise ValueError("Duplicate normalized member names")
+        scene = package.read(entries["[scene]/data_for_ssl.bin"])
+        objective = package.read(entries["objective_settings.json"])
         if scene != (level / "data_for_ssl.bin").read_bytes():
             raise ValueError("Packed scene differs from the stock editor's current compiled scene")
         if json.loads(objective) != json.loads((level / "objective_settings.json").read_bytes()):
@@ -38,39 +43,57 @@ def inspect(media: Path, archive: Path | None = None) -> None:
     print(f"{MAP}: editor scene and objective match the package; two trucks, three locators, one replica contract")
 
 
-def build(media: Path, original: Path, output: Path) -> None:
-    """Create a new archive alongside a private backup or in a staging directory."""
+def build(media: Path, original: Path, output: Path, variant: str = "contract") -> None:
+    """Publish a verified staging file without replacing any existing path."""
+    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+        candidate = Path(temporary) / "candidate.pak"
+        write_candidate(media, original, candidate, variant)
+        if os.name == "nt":
+            candidate.rename(output)  # Windows refuses an existing destination.
+        else:
+            os.link(candidate, output)
+
+
+def write_candidate(media: Path, original: Path, output: Path, variant: str) -> None:
     level = media / "levels" / MAP
-    sources = {
-        "[scene]/data_for_ssl.bin": (level / "data_for_ssl.bin").read_bytes(),
-        "objective_settings.json": (level / "objective_settings.json").read_bytes(),
-    }
+    sources = {}
+    if variant in ("locators", "contract"):
+        sources["[scene]/data_for_ssl.bin"] = (level / "data_for_ssl.bin").read_bytes()
+    if variant == "contract":
+        sources["objective_settings.json"] = (level / "objective_settings.json").read_bytes()
     metadata = ("filename", "date_time", "compress_type", "comment", "extra", "create_system",
                 "create_version", "extract_version", "flag_bits", "volume", "internal_attr", "external_attr")
-    # Exclusive creation also protects the original if the two paths resolve to the same file.
     with output.open("xb") as new_file:
         with zipfile.ZipFile(original) as base, zipfile.ZipFile(new_file, "w") as packed:
-            names = base.namelist()
+            names = [name.replace("\\", "/") for name in base.namelist()]
             if len(names) != len(set(names)) or not sources.keys() <= set(names):
                 raise ValueError("Missing or ambiguous source members")
             packed.comment = base.comment
             for entry in base.infolist():
-                packed.writestr(copy.copy(entry), sources.get(entry.filename, base.read(entry)))
+                # ZipInfo.filename is normalized by Python on Windows. Keep the editor's exact spelling.
+                authored = copy.copy(entry)
+                authored.filename = entry.orig_filename
+                key = entry.filename.replace("\\", "/")
+                packed.writestr(authored, sources.get(key, base.read(entry)))
+        new_file.write(bytes(-new_file.tell() % 4096))
     with zipfile.ZipFile(original) as base, zipfile.ZipFile(output) as packed:
         if base.namelist() != packed.namelist() or base.comment != packed.comment or packed.testzip():
             raise ValueError("Archive entry order, ZIP comment, or checksum changed unexpectedly")
         changed = set()
         for a, b in zip(base.infolist(), packed.infolist()):
-            if any(getattr(a, key) != getattr(b, key) for key in metadata):
+            if a.orig_filename != b.orig_filename or any(getattr(a, key) != getattr(b, key) for key in metadata):
                 raise ValueError(f"Unexpected ZIP metadata change for {a.filename}")
             before, after = base.read(a), packed.read(b)
             if before != after:
-                changed.add(a.filename)
-            if after != sources.get(a.filename, before):
+                changed.add(a.filename.replace("\\", "/"))
+            if after != sources.get(a.filename.replace("\\", "/"), before):
                 raise ValueError(f"Unexpected payload change for {a.filename}")
         if changed != set(sources):
-            raise ValueError("Expected exactly the objective and the compiled locator scene to change")
-    inspect(media, output)
+            raise ValueError(f"Unexpected changed members for {variant}: {sorted(changed)}")
+    if variant == "control" and output.read_bytes() != original.read_bytes():
+        raise ValueError("Unmodified rebuild differs from the stock editor package")
+    if variant == "contract":
+        inspect(media, output)
 
 
 if __name__ == "__main__":
@@ -78,10 +101,11 @@ if __name__ == "__main__":
     parser.add_argument("media", type=Path, help="SnowRunner editor Media directory")
     parser.add_argument("--original", type=Path, help="Original stock yard PAK from its private backup")
     parser.add_argument("--output", type=Path, help="New staging file. Existing paths are refused.")
+    parser.add_argument("--variant", choices=("control", "locators", "contract"), default="contract")
     args = parser.parse_args()
     if (args.original is None) != (args.output is None):
         parser.error("Use --original and --output together")
     if args.original is None:
         inspect(args.media)
     else:
-        build(args.media, args.original, args.output)
+        build(args.media, args.original, args.output, args.variant)
