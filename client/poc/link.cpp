@@ -7,10 +7,13 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
+#include <memory>
 #include <regex>
 #include <sstream>
 #include <vector>
 #include "sensor.hpp"
+#include "peer_state.hpp"
 
 namespace fs = std::filesystem;
 namespace {
@@ -45,7 +48,8 @@ struct Link {
     SOCKET socket = INVALID_SOCKET;
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     Bytes key{};
-    std::string player, world;
+    std::string player, world, vehicle;
+    bool managed = false;
     long long clock_offset_ms = 0;
 
     ~Link() {
@@ -57,13 +61,27 @@ struct Link {
         const auto ini = dir / "connection.ini";
         auto get = [&](const wchar_t* name) {
             wchar_t buffer[512]{};
-            GetPrivateProfileStringW(L"world", name, L"", buffer, 512, ini.c_str());
-            std::wstring wide(buffer);
-            return std::string(wide.begin(), wide.end());
+            auto size = GetPrivateProfileStringW(L"world", name, L"", buffer, 512, ini.c_str());
+            std::string result;
+            if (size < 511) {
+                for (DWORD i = 0; i < size; ++i) {
+                    if (buffer[i] > 127) { result.clear(); break; }
+                    result.push_back(static_cast<char>(buffer[i]));
+                }
+            }
+            SecureZeroMemory(buffer, sizeof(buffer));
+            return result;
         };
         player = get(L"player");
         world = get(L"world");
-        auto secret = get(L"key");
+        auto session = get(L"session");
+        auto scoped_key = get(L"udp_key");
+        vehicle = get(L"vehicle");
+        managed = get(L"require_session") == "1" || !session.empty() || !scoped_key.empty();
+        if (managed && !std::regex_match(session, std::regex("[0-9a-f]{32}"))) return false;
+        if (!vehicle.empty() && !std::regex_match(vehicle, std::regex("[0-9a-f]{32}"))) return false;
+        auto secret = managed ? scoped_key : get(L"key");
+        SecureZeroMemory(scoped_key.data(), scoped_key.size());
         if (!std::regex_match(secret, std::regex("[0-9a-f]{64}")) ||
             !std::regex_match(player, std::regex("[a-z0-9_-]{1,32}")) ||
             !std::regex_match(world, std::regex("[A-Za-z0-9_-]{1,64}"))) return false;
@@ -104,7 +122,7 @@ struct Link {
         if (signature.empty()) return {};
         auto packet = body + " " + signature;
         if (send(socket, packet.data(), static_cast<int>(packet.size()), 0) == SOCKET_ERROR) return {};
-        char data[1024];
+        char data[2048]; // Up to 32 peer identifiers plus nonce and HMAC.
         for (unsigned i = 0; i < 4; ++i) {
             auto n = recv(socket, data, sizeof(data), 0);
             if (n <= 0) return {};
@@ -122,12 +140,96 @@ struct Link {
         return {};
     }
 };
+struct Receipt {
+    peer_state::Sample sample;
+    long long received_ms = 0;
+    unsigned updates = 0, changes = 0;
+    unsigned logged_changes = 0;
+    ULONGLONG next_log = 0;
+};
+struct Peers {
+    std::vector<std::string> names;
+    std::map<std::string, Receipt> receipts;
+    size_t next = 0;
+    ULONGLONG list_at = 0;
+
+    void update(Link& link, const std::string& level, const fs::path& dir) {
+        if (GetTickCount64() >= list_at) {
+            list_at = GetTickCount64() + 1000;
+            auto list = peer_state::roster(link.request("SRP1", level, "peers"), link.player);
+            names = list.value_or(std::vector<std::string>{});
+            std::erase_if(receipts, [&](const auto& entry) {
+                return std::find(names.begin(), names.end(), entry.first) == names.end();
+            });
+        }
+        if (names.empty()) return;
+        auto source = names[next++ % names.size()];
+        auto reply = link.request("SRP1", level, "get " + source);
+        auto wall = utc_ms();
+        auto sample = peer_state::parse(reply, wall + link.clock_offset_ms);
+        if (!sample) { receipts.erase(source); return; }
+        auto& receipt = receipts[source];
+        if (sample->timestamp_ms > receipt.sample.timestamp_ms) {
+            if (receipt.updates && sample->pose != receipt.sample.pose) ++receipt.changes;
+            receipt.sample = *sample;
+            receipt.received_ms = wall;
+            ++receipt.updates;
+            if (!receipt.next_log || (receipt.changes != receipt.logged_changes && GetTickCount64() >= receipt.next_log)) {
+                log_state(dir, "Verified peer pose receiver=" + link.player + " source=" + source +
+                    " world=" + link.world + " map=" + level + " sample_ms=" + std::to_string(sample->timestamp_ms) +
+                    " changes=" + std::to_string(receipt.changes));
+                receipt.next_log = GetTickCount64() + 2000;
+                receipt.logged_changes = receipt.changes;
+            }
+        }
+    }
+};
+
+template<typename T> void json_array(std::ostream& out, const T& data) {
+    out << '[';
+    for (size_t i = 0; i < data.size(); ++i) { if (i) out << ','; out << data[i]; }
+    out << ']';
+}
+void publish_status(const fs::path& dir, const Link* link, const std::string& level,
+                    bool accepted, const std::optional<ChassisPose>& pose, const Peers& peers) {
+    // Identifiers below were restricted to plain identifier characters by the parser, sensor, or configuration.
+    const long long now = utc_ms();
+    auto path = dir / "native-state.json";
+    auto temp = dir / ("native-state-" + std::to_string(GetCurrentProcessId()) + ".tmp");
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out) return;
+    out << std::setprecision(10) << "{\"captured_at_ms\":" << now
+        << ",\"authenticated\":" << (accepted ? "true" : "false")
+        << ",\"level\":\"" << level << "\",\"world\":\"" << (link ? link->world : "")
+        << "\",\"player\":\"" << (link ? link->player : "") << "\",\"vehicle\":\""
+        << (link ? link->vehicle : "") << "\",\"live_vehicle_identity_verified\":false";
+    if (pose && accepted) {
+        out << ",\"binding\":" << pose->binding << ",\"position_m\":";
+        json_array(out, pose->position);
+        out << ",\"orientation\":";
+        json_array(out, pose->orientation);
+    }
+    out << ",\"peers\":[";
+    bool first = true;
+    for (const auto& [source, receipt] : peers.receipts) {
+        if (!accepted || !link || now + link->clock_offset_ms - receipt.sample.timestamp_ms > 2000) continue;
+        if (!first) out << ',';
+        first = false;
+        out << "{\"player\":\"" << source << "\",\"timestamp_ms\":" << receipt.sample.timestamp_ms
+            << ",\"received_at_ms\":" << receipt.received_ms << ",\"updates\":" << receipt.updates
+            << ",\"changes\":" << receipt.changes << ",\"position_mm\":["
+            << receipt.sample.pose[0] << ',' << receipt.sample.pose[1] << ',' << receipt.sample.pose[2]
+            << "],\"heading_centideg\":" << receipt.sample.pose[3] << '}';
+    }
+    out << "]}";
+    out.close();
+    if (out) MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
 DWORD WINAPI run(void*) {
     try {
         wchar_t path[32768]{};
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", path, 32768)) return 0;
         auto dir = fs::path(path) / "SnowRunnerDedicatedPOC";
-        if (!fs::is_regular_file(dir / "connection.ini")) return 0;
         wchar_t game[32768]{};
         if (!GetModuleFileNameW(nullptr, game, 32768) || _wcsicmp(fs::path(game).filename().c_str(), L"SnowRunner.exe")) return 0;
         WSADATA winsock{};
@@ -140,19 +242,35 @@ DWORD WINAPI run(void*) {
             ready = sensor.initialize();
         }
         if (!ready) { log_state(dir, "Game build or map reader unavailable."); return 0; }
-        Link link;
-        if (!link.open(dir)) {
-            log_state(dir, "Cannot initialize configuration or resolve server. Reload the game after correcting configuration.");
-            return 0;
-        }
+        std::unique_ptr<Link> connection;
+        fs::file_time_type loaded_config{};
+        Peers peers;
         std::string previous, accepted_level;
-        ULONGLONG next_heartbeat = 0;
+        ULONGLONG next_heartbeat = 0, next_config = 0, next_status = 0;
         bool accepted = false;
         for (;;) {
             auto level = sensor.level();
+            std::optional<ChassisPose> pose;
             std::string status = "Waiting for a loaded map";
-            if (!level.empty()) {
+            if (GetTickCount64() >= next_config) {
+                next_config = GetTickCount64() + 1000;
+                std::error_code error;
+                auto modified = fs::last_write_time(dir / "connection.ini", error);
+                if (!connection || error || modified != loaded_config) {
+                    connection.reset();
+                    peers = {}; accepted = false; accepted_level.clear();
+                    auto fresh = std::make_unique<Link>();
+                    if (!error && fresh->open(dir)) {
+                        connection = std::move(fresh);
+                        loaded_config = modified;
+                    }
+                }
+            }
+            if (!connection) status = "Waiting for a valid server connection configuration";
+            else if (!level.empty()) {
+                auto& link = *connection;
                 if (level != accepted_level || GetTickCount64() >= next_heartbeat) {
+                    if (level != accepted_level) peers = {};
                     next_heartbeat = GetTickCount64() + 1500;
                     accepted_level = level;
                     auto start_wall = utc_ms();
@@ -168,20 +286,26 @@ DWORD WINAPI run(void*) {
                                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
                     if (accepted) {
                         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-                        link.request("SRM1", level, "0.1.1 unknown 26218478");
+                        link.request("SRM1", level, "0.2.0 unknown 26218478");
                     }
                 }
                 status = accepted ? "Authenticated map " + level : "No authenticated reply for configured world";
                 if (accepted && !level.starts_with("level_main_menu")) {
-                    auto pose = sensor.pose();
+                    pose = sensor.pose();
                     if (pose && sensor.level() == level) {
                         std::string fields = "put";
-                        for (auto v : *pose) fields += " " + std::to_string(v);
+                        for (auto v : pose->wire) fields += " " + std::to_string(v);
                         status += link.request("SRP1", level, fields) == "ok" ?
                             " | truck telemetry acknowledged" : " | truck telemetry unacknowledged";
-                    }
-                }
-            } else { accepted = false; accepted_level.clear(); }
+                    } else pose.reset();
+                    if (link.managed && sensor.level() == level) peers.update(link, level, dir);
+                    if (sensor.level() != level) { pose.reset(); peers = {}; }
+                } else peers = {};
+            } else { accepted = false; accepted_level.clear(); peers = {}; }
+            if (GetTickCount64() >= next_status) {
+                publish_status(dir, connection.get(), level, accepted, pose, peers);
+                next_status = GetTickCount64() + 500;
+            }
             if (previous != status) { log_state(dir, status); previous = status; }
             Sleep(250);
         }

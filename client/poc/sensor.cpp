@@ -72,14 +72,16 @@ std::string Sensor::level() const {
     return result;
 }
 
-std::optional<std::array<int, 4>> Sensor::pose() {
+std::optional<ChassisPose> Sensor::pose() {
     auto control = read<uintptr_t>(image_ + 0x2a93bf8);
     if (!class_is(image_, control, ".?AVTRUCK_CONTROL@combine@@")) return {};
     auto truck = read<uintptr_t>(control + 8);
     if (!truck) return {};
-    if (truck != last_truck_ || !body_offset_ ||
+    bool truck_changed = truck != last_truck_;
+    if (truck_changed || !body_offset_ ||
         !class_is(image_, read<uintptr_t>(truck + body_offset_), ".?AVhkpRigidBody@@")) {
         last_truck_ = truck;
+        if (truck_changed) last_body_ = 0;
         body_offset_ = 0;
         std::array<uintptr_t, 512> members{};
         if (!read_bytes(truck, members.data(), sizeof(members))) return {};
@@ -96,12 +98,22 @@ std::optional<std::array<int, 4>> Sensor::pose() {
     if (!read_bytes(body + 0x170, matrix.data(), sizeof(matrix)) ||
         read<uintptr_t>(control + 8) != truck || read<uintptr_t>(truck + body_offset_) != body) return {};
     for (auto value : matrix) if (!std::isfinite(value)) return {};
-    if (std::abs(std::hypot(matrix[0], matrix[1], matrix[2]) - 1.0) > 0.05) return {};
-    std::array<int, 4> result{};
+    // Havok stores three rotation columns in SIMD lanes, followed by translation.
+    ChassisPose result;
+    for (int col = 0; col < 3; ++col) {
+        for (int row = 0; row < 3; ++row) result.orientation[col*3+row] = matrix[col*4+row];
+        if (std::abs(std::hypot(matrix[col*4], matrix[col*4+1], matrix[col*4+2]) - 1) > .005) return {};
+    }
+    const auto& r = result.orientation;
+    if (std::hypot(r[1]*r[5]-r[2]*r[4]-r[6], r[2]*r[3]-r[0]*r[5]-r[7],
+                   r[0]*r[4]-r[1]*r[3]-r[8]) > .005) return {};
     for (int n = 0; n < 3; ++n) {
         if (std::abs(matrix[12+n]) > 100000) return {};
-        result[n] = static_cast<int>(std::lround(matrix[12+n] * 1000.0));
+        result.position[n] = matrix[12+n];
+        result.wire[n] = static_cast<int>(std::lround(matrix[12+n] * 1000.0));
     }
-    result[3] = static_cast<int>(std::lround(std::atan2(matrix[0], matrix[2]) * 18000.0 / std::acos(-1.0)));
+    result.wire[3] = static_cast<int>(std::lround(std::atan2(matrix[0], matrix[2]) * 18000.0 / std::acos(-1.0)));
+    if (body != last_body_) { last_body_ = body; ++binding_; }
+    result.binding = binding_;
     return result;
 }
