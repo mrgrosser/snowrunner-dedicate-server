@@ -1,6 +1,6 @@
 # Playable alpha queue
 
-1. Deploy and test authenticated player world selection and vehicle registration. Exercise the packaged Connect workflow against the selected world's actual map on a player-owned disposable slot.
+1. The licensed development PC passed world selection, slot load and vehicle registration on Black River. Launch the gaming PC with the final kit and select the same expedition world. Use its printed dedicated slot.
 2. Capture a supported CK1500, drive, park, disconnect, restart Docker, then reconnect. Compare native saved identity, position and full orientation after reloading. Verify a stale client cannot replace the recovered checkpoint.
 3. Test two independently enrolled retail clients in that same world and map. Require successive fresh peer samples on both clients and changing coordinates for each driven truck.
 4. Route one metre of motion into an actual replica through a validated game-owned operation. Use independent position readback and verify the local truck stays stationary. Then reverse roles in live driving tests.

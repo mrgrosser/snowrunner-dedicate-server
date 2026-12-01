@@ -4,7 +4,7 @@
 
 | Milestone | Retail exit criterion |
 |---|---|
-| A | Choose a world through the Windows client, load its local representation and send registered vehicle state. |
+| A | Passed on the licensed development PC. The Windows client chose expedition, loaded its dedicated Black River slot, registered the identified CK1500 and sent authenticated live state. |
 | B | Recover the same parked vehicle and orientation after disconnect, Docker restart and reconnect. |
 | C | Two real games in the same world each receive the other driver's changing position. |
 | D | Render and update the actual remote truck in the running game. |
