@@ -89,7 +89,10 @@ class WorldAPITest(unittest.TestCase):
         self.stop()
         self.start()
         self.request("/vehicles/checkpoint",status=401,**with_vehicle)
-        again = self.request("/world-session",{"world":"second"})
+        renewal = {"world":"second", "after_restart":session["boot_id"]}
+        self.request("/world-session",dict(renewal, after_restart=self.runtime.world_api.boot_id),status=409)
+        again = self.request("/world-session",renewal)
+        self.request("/world-session",renewal,status=409)
         self.assertNotEqual(again["boot_id"],session["boot_id"])
         self.assertEqual(captured,self.request("/vehicles/register",self.native,session=again))
         self.assertEqual(captured,self.request("/vehicles/checkpoint",session=again,vehicle=vehicle))

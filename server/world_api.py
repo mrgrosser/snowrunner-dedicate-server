@@ -66,7 +66,14 @@ class WorldAPI:
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
                 return {"worlds":worlds, "boot_id":self.boot_id}
             if path == "/world-session":
-                fields(body, ["world"])
+                renewing = isinstance(body, dict) and "after_restart" in body
+                fields(body, ["world", "after_restart"] if renewing else ["world"])
+                if renewing:
+                    previous = body["after_restart"]
+                    if not isinstance(previous, str) or not re.fullmatch(r"[0-9a-f]{32}", previous):
+                        raise ValueError("Invalid previous boot identifier")
+                    if previous == self.boot_id or player in self.selected:
+                        raise Conflict("Another session is already active or the server has not restarted")
                 name = body["world"]
                 if not isinstance(name,str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", name):
                     raise ValueError("Invalid world name")
