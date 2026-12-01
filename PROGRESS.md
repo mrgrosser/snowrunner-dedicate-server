@@ -72,3 +72,6 @@ Winched Proving Grounds control during standalone Alaska replay. All 4,209 recor
 ## Phase 2 vehicle control
 
 The unwinched CK1500 spawned 4.572 m from the player in Summer Proving Grounds had a registered physics listener after settling. The one-metre server movement test still needs a game-side command interface. See [native vehicle integration](docs/native-vehicle-integration.md).
+
+Real session — local custom scenario. The retail client loaded the editor-packed yard into the previously empty slot 3 on the development PC. Both pickups appeared stacked at the boundary. Independent chassis readback measured 0.452 m separation and verified a physics world for each. Static inspection of the packed scene found two named trucks with spawn coordinates five metres apart. The cause of the discrepancy remains unverified. A separate editor source places the two trucks eight metres apart near the centre for a repeat. No server move was issued.
+Static inspection of the second PC map package verified the player and replica spawn coordinates (4, 20.07843, 1) and (-4, 20.07843, 1). The retail client listed the centred yard in Custom Scenarios. Its slot picker now shows all four slots occupied. Loading this variant awaits permission to replace the first yard test in slot 3.
