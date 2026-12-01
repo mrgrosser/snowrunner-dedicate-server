@@ -5,16 +5,16 @@ Active objectives: verify unattended transitions in retail SnowRunner and move a
 | Order | Work | Status |
 |---|---|---|
 | 1 | Exercise a stock relocation and check its execution path | Garage recovery observed. The original chassis binding became invalid. The underlying move call remains unknown. |
-| 2 | Create an engine-managed movement event for a non-player truck | Centred yard verified in slot 3. Pack the isolated descriptor probe and inspect the archive for a supported scene binding. |
+| 2 | Create an engine-managed movement event for a non-player truck | The locator-only yard loads from slot 3. The handwritten objective prevents all four cards from populating. Open the stock Zone Settings editor on the private copy, create the named Truck Delivery stage there, save it, and compare its serialized objective and zone settings. |
 | 3 | Connect a server command to the game-owned event | Absolute +X command tested over authenticated loopback HTTPS. Game-owned execution pending. |
-| 4 | Build a receiver with authentication, build and lifetime checks | Pending a validated dispatch path. |
+| 4 | Build a receiver with authentication, build and lifetime checks | Authenticated command delivered to the receiver bound to the running yard. Target X advanced from −3657 to −2657 mm. Duplicate delivery was suppressed. Physics dispatch is still pending. |
 | 5 | Repeat the one-metre test with independent readback and visual confirmation | Pending. Zero passes. |
 | 6 | Play the Alaska recording through the working receiver | Pending 5A. |
-| Parallel | Unattended game navigation | Test the eight requested transitions with managed inputs and verify each destination on screen. |
+| Parallel | Unattended game navigation | Eight transitions observed across the garage and custom yard. Outdoor map access still needs a working method. Test an alternate in-game binding when the editor releases the desktop. |
 
 The existing active unwinched truck and completed observations are documented in docs/native-vehicle-integration.md. The earlier read-only replay delivered all frames while the pickup drifted less than a millimetre. The inspector in tools/inspect_truck_scripts.py distinguishes the stock blueprint from the native movement declaration. Current implementation files also include client/replica_binding.py and client/world_link/script.cpp.
 
-## Current run
+## Earlier experiments, in chronological order
 
 - The original Summer session is open. Pre-reference readback gave player XYZ (86.07479, 31.77746, 14.10202) and replica XYZ (88.27217, 31.90202, 18.10928). The third truck was 36.536 m away.
 - Exercised Tools → Garage. It opened a parts and customization panel around the stationary truck. The Functions menu had no Recover command. Close the panel before continuing. Mouse navigation worked. With the game focused the automated Esc and M inputs left it in the yard.

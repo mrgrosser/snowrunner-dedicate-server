@@ -47,3 +47,28 @@ readback and visual verification of the same live truck after settling.
 The loopback HTTPS regression test uses a temporary certificate, enrolled
 identity and SQLite world. Run `python -m unittest discover -s tests -p test_yard_move.py -v`
 with the checkpoint service's `cryptography` dependency available.
+
+### Real yard delivery check
+
+With the centred yard open, both original pickups parked, and the local
+`level_session` extension enabled, run
+`python tools/verify_live_yard_delivery.py --reader-dir <local-reader-directory>`.
+The tool creates a temporary world, certificate and enrolled test identity,
+starts the ordinary HTTPS service on an ephemeral loopback port, and releases
+them on exit. It also needs the local extension's normal UDP port available for
+a short challenge. The exact SDK level reply is `mod_level_sr_center_yard`.
+The challenge associates a local response with the request. It does not
+authenticate the responding PID.
+
+The adapter checks the image hash using the original process handle and binds
+the player and the separate truck using their surveyed placement, controller,
+actions, listeners, chassis and common physics world. The paired observations
+remain tied to those original objects; a lost binding ends the trial. The
+replica's map-authored ID is inferred from the known two-truck fixture and
+placement. The one-second SDK report freshness window is an additional map
+check. An SDK level report alone can persist while a menu is open.
+
+On the locators-only yard in the retail client, the live receiver validated
+origin `(-3657,20709,1000)` and target `(-2657,20709,1000)` in millimetres.
+It then suppressed the duplicate delivery. The game-side movement dispatch
+remained pending.

@@ -62,12 +62,12 @@ def survey(reader, rtti):
               f"distance={math.dist(local_position, position):.3f} m action_world={world_state}")
 
 
-def watch_yard(reader, rtti, baseline, seconds):
-    """Measure the two existing chassis. A positive result is positional evidence only."""
-    from yard_readback import measure
-
+def bind_yard_pair(reader, rtti, baseline):
+    """Identify the two centred-yard chassis and return their lifetime-checked sampler."""
     process = reader.P
     control, selected, trucks = enumerate_trucks(reader, rtti)
+    if len(trucks) != 2:
+        raise RuntimeError("Expected exactly two trucks in the development yard")
     player, = [row for row in trucks if row[1] == selected]
     targets = [row for row in trucks if row[1] != selected
                and math.dist(row[0], baseline) <= 0.25]
@@ -99,6 +99,15 @@ def watch_yard(reader, rtti, baseline, seconds):
                 raise RuntimeError("Invalid live chassis coordinates")
             result.append(tuple(map(float, coords)))
         return result
+
+    return sample
+
+
+def watch_yard(reader, rtti, baseline, seconds):
+    """Measure the two existing chassis. A positive result is positional evidence only."""
+    from yard_readback import measure
+
+    sample = bind_yard_pair(reader, rtti, baseline)
 
     def samples(duration):
         start = time.monotonic()
