@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SnowRunner • Server administration</title><link rel="stylesheet" href="/admin.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <header><div class="bar"><b>SNOWRUNNER</b><span>Dedicated server</span><span id="online" role="status">Connecting</span></div></header>
+  <main>
+    <div class="title"><h1>Server overview</h1><button id="refresh">Refresh</button></div>
+    <p id="build"></p>
+    <section class="metrics" aria-label="Server metrics">
+      <div><span>Active world</span><strong id="world">—</strong></div>
+      <div><span>World revision</span><strong id="revision">—</strong></div>
+      <div><span>Connected players</span><strong id="count">—</strong></div>
+      <div><span>Connection errors</span><strong id="errors">—</strong></div>
+    </section>
+    <section><h2>Live sessions</h2><p>Authenticated telemetry and checkpoints are supported. Live in-game vehicle replication is experimental.</p>
+      <div class="scroll"><table><thead><tr><th>Player</th><th>Connection</th><th>Heartbeat</th><th>Client</th><th>Map / vehicle</th><th>Position / heading</th><th>Telemetry</th></tr></thead><tbody id="sessions"></tbody></table></div></section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <div class="columns">
+      <section><h2>Worlds</h2><div id="worlds"></div>
+        <form data-action="worlds/create"><h3>Create world</h3><label>World ID<input name="world" required pattern="[a-z0-9_-]{1,32}"></label>
+          <label>Map ID<input name="map" value="level_us_01_01" required></label><label>World hour<input name="hour" type="number" value="12" required min="0" max="23"></label><button>Create world</button></form>
+        <form data-action="settings"><h3>World settings</h3><label>World<select name="world" required></select></label>
+          <label>Active map<input name="map" required></label><label>World hour<input name="hour" type="number" required min="0" max="23"></label><button>Save settings</button></form>
+      </section>
+      <section><h2>Access management</h2><div id="roster"></div>
+        <form data-action="players/enroll"><h3>Enroll player</h3><label>Player ID<input name="player" required pattern="[a-z0-9_-]{1,32}"></label><button>Enroll player</button></form>
+        <article id="receipt" hidden><h3>Enrollment credential</h3><p>Copy the credential into the client setup before dismissing it.</p><pre id="credential"></pre>
+          <button type="button" id="hide-key">Dismiss credential</button></article>
+        <h3>Client setup</h3>
+        <p><a href="/api/client.zip" id="client-download" download="SnowRunnerClient.zip" hidden>Download Windows client</a>
+          <span id="client-unavailable">Client package unavailable</span></p>
+        <p><a href="/api/host.pem" download="host.pem">Download server certificate</a></p>
+        <form data-action="backups"><h3>Database backup</h3><p>Create a consistent SQLite snapshot in the server backup directory.</p><button>Create backup</button></form>
+      </section>
+    </div>
+    <section><h2>Recent server events</h2><div id="events"></div></section>
+  </main>
+</body>
+</html>
