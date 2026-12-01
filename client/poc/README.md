@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server POC Windows client 0.1.0
+# SnowRunner Dedicated Server POC Windows client 0.1.1
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
@@ -16,6 +16,12 @@ The extension reports the runtime map, extension version, supported Steam build,
 Native world selection and live spawning of other players' trucks remain experimental. **Prepare empty slot** can stage the server's supported map and clock in an unused slot 2, 3 or 4 with SnowRunner closed. Supply your own Steam account's `userdata/<account>/1465360/remote` directory. At least one local campaign must already exist. Preparation currently supports Black River and North Port. It copies a local campaign as a template, refuses an occupied target and leaves source files alone. Select **Load Game** and the staged slot after launching. It does not apply a live vehicle checkpoint to the running game. The raw server vehicle checkpoint can be inspected with **Diagnose**.
 
 ### Commands
+
+With SnowRunner closed, `campaign inspect` reports the local hashes and CK1500 identities of the disposable slot created by **this version** of **Prepare empty slot**. Each operation uses the registered server, world and player. Existing personal or previously unregistered slots cannot be selected here.
+
+- `campaign clock-apply --expected <campaign-sha256>` applies the server hour and preserves the original campaign.
+- `campaign discovery-report` sends newly discovered Black River towers. `campaign discovery-apply --expected <campaign-sha256>` merges the server's discoveries into this slot.
+- `campaign pose-capture --truck <saved-id>` reserves that CK1500's saved position and orientation. The server accepts one reservation per player in this world. `campaign pose-apply --truck <saved-id> --expected <map-sha256>` restores the reservation after backing up and independently checking the generated map. Reload the staged campaign to see the result. These operations work on closed-game checkpoints.
 
 ```powershell
 .\SnowRunnerClient.exe install --game-bin "$gameBin"

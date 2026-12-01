@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 LOADER = "0fe291f24e3a15ea942fab8756e1fa89b4a8860ace1db604cfbfad5401a51e05"
 
 
@@ -43,6 +43,7 @@ def main():
         licenses.mkdir()
         subprocess.run([sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm",
             "--onefile", "--console", "--name", "SnowRunnerClient", "--paths", str(HERE.parent),
+            "--paths", str(ROOT / "tools"),
             "--distpath", str(package), "--workpath", str(workspace / "work"),
             "--specpath", str(workspace), str(HERE / "manager.py")], check=True)
         shutil.copyfile(a.loader, payload / "dinput8.dll")

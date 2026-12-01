@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi")
@@ -209,16 +209,17 @@ def interactive():
     return args
 
 
-def fetch(home, endpoint):
+def fetch(home, endpoint, body=None):
     data = settings(home)
     bearer = hmac.digest(bytes.fromhex(data["key"]), b"checkpoint-v1", "sha256").hex()
-    headers = f"Authorization: Bearer {bearer}\nX-Player: {data['player']}\n".encode("ascii")
+    headers = f"Authorization: Bearer {bearer}\nX-Player: {data['player']}\nX-World: {data['world']}\n".encode("ascii")
     curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe"
     url = f"https://{data['host']}:{data['https_port']}/{endpoint}"
     # No redirects, system proxy, credentials in argv, or certificate trust overrides.
     run = subprocess.run([str(curl), "--disable", "--silent", "--show-error", "--fail",
         "--noproxy", "*", "--max-time", "8", "--max-filesize", "65536",
-        "--cacert", str(home / "host.pem"), "--header", "@-", url],
+        "--cacert", str(home / "host.pem"), "--header", "@-",
+        *(["--data-raw", body] if body is not None else []), url],
         input=headers, capture_output=True)
     if run.returncode:
         raise ValueError("HTTPS request failed: " + run.stderr.decode(errors="replace").strip())
@@ -274,13 +275,19 @@ def run(args):
         else:
             print("No native client event recorded yet. Launch through Steam and load a map.")
     elif args.action == "prepare":
+        from campaign import scoped_record
         game_closed()
         record = fetch(home, "checkpoint")
         remote = args.remote.resolve(strict=True)
         if remote.name.lower() != "remote" or remote.parent.name != "1465360":
             raise ValueError("Select your Steam userdata account's 1465360/remote folder.")
         stage_world(remote, json.dumps(record).encode(), args.slot)
+        replace(home / "disposable.json", json.dumps(scoped_record(settings(home), home, remote, args.slot)).encode())
         print(f"World prepared. In SnowRunner select Load Game, slot {args.slot}.")
+    elif args.action == "campaign":
+        from campaign import operate
+        game_closed()
+        operate(args, home, settings(home), fetch, replace)
     elif args.action == "launch":
         info = json.loads((home / "install.json").read_text())
         verify_game(Path(info["game"]))
@@ -299,6 +306,10 @@ def main():
     prepare = subs.add_parser("prepare", help="Prepare a completely unused campaign slot")
     prepare.add_argument("--remote", required=True, type=Path)
     prepare.add_argument("--slot", required=True, type=int, choices=(2,3,4))
+    campaign = subs.add_parser("campaign", help="Explicit operations on this kit's registered disposable slot")
+    campaign.add_argument("operation", choices=("inspect", "clock-apply", "discovery-report", "discovery-apply", "pose-capture", "pose-apply"))
+    campaign.add_argument("--expected", help="Current local SHA256 from inspect for writes")
+    campaign.add_argument("--truck", help="Saved CK1500 identity from inspect")
     for name in ("diagnose", "launch", "uninstall"):
         subs.add_parser(name)
     try:

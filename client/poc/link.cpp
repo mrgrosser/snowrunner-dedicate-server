@@ -168,7 +168,7 @@ DWORD WINAPI run(void*) {
                                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
                     if (accepted) {
                         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-                        link.request("SRM1", level, "0.1.0 unknown 26218478");
+                        link.request("SRM1", level, "0.1.1 unknown 26218478");
                     }
                 }
                 status = accepted ? "Authenticated map " + level : "No authenticated reply for configured world";
