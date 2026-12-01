@@ -1,5 +1,9 @@
 # Playable alpha
 
+Both retail games joined expedition on Black River. The development game received over 1,900 signed peer samples. Its final receipt before disconnect remained within millimetres of the pre-drive reference. Docker subsequently measured a parked endpoint 44.22 m away with an approximately 80-degree heading change. The receiver missed the drive. Continuous receiver-side capture of a deliberate manoeuvre remains open.
+
+The original saved CK1500 anchor was about 550 m from the gaming client's reported live chassis. Version 0.2.1 requires a fresh disposable-slot save and two matching live chassis observations before registration. The existing private checkpoint is preserved. The updated server and verified Windows package are deployed.
+
 **Deployment evidence.** The baseline image was retained under its own tag on the Linux VM. An isolated process using a private copy of the SQLite database, server identity, enrollments and original Windows kit passed pinned TLS health and database integrity checks with networking disabled. The original production volumes stayed live during the rehearsal.
 
 **Cross-machine acceptance using protocol clients.** Two temporary players on Windows independently selected the same world over pinned HTTPS, obtained separate vehicle IDs and exchanged signed position and heading in both directions. A repeated checkpoint write was idempotent and a conflicting stale write was refused. After the deployment replaced the container, a fresh session recovered the identical vehicle ID, position, full orientation and revision. The test revoked both temporary enrollments. Thirty-five regression tests passed inside the first alpha Linux image. The final Windows checkout passed 40 combined tests, including enrollment migration and isolation between managed and legacy peer sessions. The private portal served the verified 0.2.0 client ZIP.
