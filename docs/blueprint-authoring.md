@@ -36,6 +36,20 @@ Appearance of a marker would establish literal inclusion or retention. Proving a
 
 ## Reproduce the disposable yard restart test
 
+### Stock objective and scene controls
+
+Offline validation on Steam build 26218478 matched two publisher-authored delivery records to their compiled scene objects. In Michigan, the delivery objective names a specific CK1500 and its delivery zone. In the map archive `level_ru_13_01`, a delivery record names one heavy-equipment semitrailer, a delivery zone and an alternate restart zone. Each objective references a single target. The local yard uses the same adjacent length-prefixed model and instance fields for its two CK1500s. Replacing only the replica model in a temporary copy of the scene left its ID intact and caused validation to fail.
+
+Run this read-only check with the installed game directory and the editor's Media directory. It reads the retail cache and compiled scenes locally.
+
+```powershell
+python tools/inspect_yard_restart.py "<editor Media directory>" --stock-controls "<installed SnowRunner directory>"
+```
+
+The installed editor schema represents the contract list as a collection, the stages and truck deliveries as arrays, and each delivery-zone reference as a nullable object. The packaged retail cache contains compiled objective definitions. A validated serialization of a populated custom contract into the editor's JSON format is still needed. The exact next action is to create a single delivery for `yard_replica` in the private map copy through Zone Settings, select the delivery and alternate restart locators, save, and compare that file to the handwritten fixture before packing. Saber documents collaborative editing of this generated JSON and describes the alternate restart as an objective action triggered by the player. A server-callable trigger, continuity of the original chassis and repeated physical motion remain unverified. [Objective authoring](https://expeditions-guides.saber.games/map_modding/creating_a_map/objectives/objectives_overview/) · [Sharing generated objective JSON](https://expeditions-guides.saber.games/map_modding/additional_info_on_maps/collaborative_work_on_maps/process_of_collaboration/collaboration_objectives/) · [Truck Delivery](https://expeditions-guides.saber.games/map_modding/creating_a_map/objectives/objectives_in_snowrunner/stages/truck_delivery/)
+
+### Prepare the yard
+
 The SnowRunner truck delivery stage accepts a named truck, a delivery zone and an alternate restart zone. The publisher describes restarting as spawning the truck in the alternate zone. Continuity of the original live chassis therefore needs a separate measurement. The stock objective cache confirms the global zone name format `level_name || local_id` and the employer `GarlicOil`. [Truck delivery stage](https://expeditions-guides.saber.games/map_modding/creating_a_map/objectives/objectives_in_snowrunner/stages/truck_delivery/) · [Objective editing and error log](https://expeditions-guides.saber.games/map_modding/creating_a_map/objectives/objectives_overview/)
 
 The existing centred yard has `yard_replica` at authored X = −4 and `yard_player` at X = +4. Both are at Z = 1. The fixture places the first restart at X = −3 and reserves X = −2 for a possible second move. One contract owns the replica. Its delivery target at (0, −7) remains clear of both parked trucks. The test never requires completing the delivery.

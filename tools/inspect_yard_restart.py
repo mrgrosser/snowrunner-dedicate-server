@@ -4,12 +4,65 @@ import argparse
 import copy
 import json
 import os
+import re
+import struct
 import tempfile
 import zipfile
 from pathlib import Path
 
 
 MAP = "level_sr_center_yard"
+
+
+def named_scene_record(model, instance):
+    def encoded(name):
+        raw = name.encode("ascii") + b"\0"
+        return struct.pack("<H", len(raw)) + raw
+    return encoded(model) + encoded(instance)
+
+
+def inspect_stock_controls(game, media):
+    """Check two publisher-authored objective/scene pairs against the local yard bindings."""
+    def archive(name):
+        matches = list(game.rglob(name + ".pak"))
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one installed {name} archive")
+        return zipfile.ZipFile(matches[0])
+
+    with archive("initial") as package:
+        cache = package.read("initial.cache_block").decode("latin1")
+    stages = re.findall(r"(?ms)^([ ]+)truckDelivery[ ]*=[ ]*\[\r?\n(.*?)^\1\]", cache)
+    controls = [
+        ("level_us_01_03", "chevrolet_ck1500", "dropped_vechicle_2",
+         "US_01_03_CAR_02_ZONE_DROP_DELIVERY", None),
+        ("level_ru_13_01", "semitrailer_heavy_construction_equipment", "RU_13_CAREER_01",
+         "RU_13_01_SILVER_CAREER", "RU_13_01_SUPPLY_CAREER_DELIVERY"),
+    ]
+    for level, model, truck, delivery, restart in controls:
+        def zone(field, value):
+            return (field + r'\s*=\s*\{\s*globalZoneId\s*=\s*"'
+                    + re.escape(level + " || " + value) + r'"\s*__type\s*=\s*"ZoneGlobalIdentificator"')
+
+        hits = [stage for _, stage in stages if stage.count("truckId") == 1
+                and re.search(r'truckId\s*=\s*"' + re.escape(truck) + '"',stage)
+                and re.search(zone("globalZoneDeliveryId", delivery),stage)
+                and (restart is None or re.search(zone("alternativeRestartZoneId", restart),stage))]
+        if not hits:
+            raise ValueError(f"Stock delivery reference missing or changed for {model}")
+        with archive(level) as package:
+            scene, = [entry for entry in package.namelist() if entry.replace("\\","/").endswith("/data_for_ssl.bin")]
+            data = package.read(scene)
+        if data.count(named_scene_record(model,truck)) != 1:
+            raise ValueError(f"Stock scene object binding missing or ambiguous for {model}")
+        for locator in (delivery, restart):
+            if locator and locator.encode("ascii") + b"\0" not in data:
+                raise ValueError(f"Stock scene locator missing for {model}")
+        print(f"{level}: matched delivery target {model} and " + ("both zone references" if restart else "delivery zone"))
+    scene = (media / "levels" / MAP / "data_for_ssl.bin").read_bytes()
+    if any(scene.count(named_scene_record("chevrolet_ck1500", instance)) != 1
+           for instance in ("yard_player", "yard_replica")):
+        raise ValueError("The two yard IDs do not resolve uniquely to compiled CK1500 placements")
+    print("Local compiled scene resolves both named CK1500 placements")
 
 
 def inspect(media: Path, archive: Path | None = None) -> None:
@@ -102,10 +155,16 @@ if __name__ == "__main__":
     parser.add_argument("--original", type=Path, help="Original stock yard PAK from its private backup")
     parser.add_argument("--output", type=Path, help="New staging file. Existing paths are refused.")
     parser.add_argument("--variant", choices=("control", "locators", "contract"), default="contract")
+    parser.add_argument("--stock-controls", type=Path, metavar="GAME_DIR",
+                        help="Check installed retail truck delivery controls and compiled local actor IDs")
     args = parser.parse_args()
     if (args.original is None) != (args.output is None):
         parser.error("Use --original and --output together")
-    if args.original is None:
+    if args.stock_controls:
+        if args.original or args.output:
+            parser.error("Use --stock-controls separately from staging")
+        inspect_stock_controls(args.stock_controls, args.media)
+    elif args.original is None:
         inspect(args.media)
     else:
         build(args.media, args.original, args.output, args.variant)
