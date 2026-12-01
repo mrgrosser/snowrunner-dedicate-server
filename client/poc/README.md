@@ -1,8 +1,27 @@
-# SnowRunner Dedicated Server POC Windows client 0.1.1
+# SnowRunner Dedicated Server Windows client 0.2.0
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
-**Enrolled player kit:** if your administrator included both `enrollment.json` and `host.pem`, close SnowRunner, double-click **Setup.cmd**, and launch through Steam after it confirms your world. Setup finds the game in your Steam libraries, validates the game build and verifies the server's certificate and enrollment before installing. Keep the enrolled ZIP private.
+**Enrolled player kit:** if your administrator included both `enrollment.json` and `host.pem`, close SnowRunner, double-click **Setup.cmd**, then **Connect.cmd**. Setup finds the game in Steam, verifies the game build, server certificate and enrollment, and installs the extension. Keep the enrolled ZIP private.
+
+**Existing player upgrade:** extract the generic dashboard ZIP into a new folder, close SnowRunner, run **Setup.cmd**, then **Connect.cmd**. Setup verifies the enrollment and certificate already in your user profile. A partial private enrollment bundle fails before installation.
+
+### Connect, play and return
+
+**Connect.cmd** lists accessible worlds with their map and revision. Choose a world and leave the window open while you play. The manager selects or prepares a dedicated local campaign and launches SnowRunner through Steam. In the game, choose **Load Game** and the **slot number printed by Connect**. The retail game still requires this in-game selection. No conventional co-op invitation is involved.
+
+On Black River, a unique saved CK1500 can register immediately. If none exists yet, park one outside, let the game save, then exit normally; the manager checks the final save. If multiple saved CK1500s are available, Connect lists their identifiers and accepts `--truck <identity>`. Multiple Steam accounts require `--remote <Steam-account/1465360/remote>`. New worlds use an empty slot 2–4. Filling a slot or switching servers never grants permission to overwrite existing campaigns.
+
+The manager reads stable native map saves during play and at normal exit. For a registered CK1500 it uploads changed position and full orientation with the expected checkpoint revision. On the next connection it retrieves the latest checkpoint before launch, backs up the closed map and verifies the restored transform. Persistence follows the game's autosaves; an unsaved final movement can be lost in a crash. Live UDP pose updates and peer receipts continue between autosaves. Launching the game without the open manager does not supervise checkpoints.
+
+A changed world, owner, vehicle binding, conflicting server revision, or campaign changed outside the witnessed session stops automated restoration. Backups remain under `%LOCALAPPDATA%\SnowRunnerDedicatedPOC\backups`. A pending upload is retried with its original expected revision. The manager distinguishes a real server restart from a session replaced by another PC and only renegotiates automatically after a verified restart.
+
+```powershell
+.\SnowRunnerClient.exe worlds --host "$serverName"
+.\SnowRunnerClient.exe connect --world "$world"
+```
+
+To reuse an **already designated disposable** test slot that predates registration, inspect its **CompleteSave<slot minus one>.cfg** file and obtain its current SHA-256 with `Get-FileHash`. Supplying `connect --world <world> --remote <account/1465360/remote> --slot <2-4> --reserve-existing <campaign-sha256>` explicitly dedicates that slot to this player and world. A subsequent connection can write its registered truck's map. Use an empty slot for personal installations. The client verifies the selected map, server, enrollment and truck identity before a restore.
 
 1. Close SnowRunner. Choose **Install or upgrade** and enter the Steam game's **Sources\Bin** folder (Steam → SnowRunner → Manage → Browse local files). Setup verifies the executable for Steam build **26218478** before installing the x64 ASI loader and project extension.
 2. Have the server administrator enroll a separate player identity for this PC. Obtain the enrollment JSON and the server's public certificate through an authenticated channel. Choose **Configure**, enter the two paths, and keep the enrollment private. Manual setup also accepts the LAN hostname or IPv4 address, UDP and HTTPS ports, world, player ID and hidden enrollment key. The address must match a name or IP in the certificate.

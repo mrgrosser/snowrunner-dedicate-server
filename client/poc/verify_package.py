@@ -17,6 +17,11 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server"))
 from runtime import Config, Runtime, serve
 
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1] / "tools")]
+from manager import request, settings
+from world_connection import same_pose, saved_target
+
 
 def port(kind=socket.SOCK_STREAM):
     with socket.socket(type=kind) as sock:
@@ -67,6 +72,10 @@ def main():
             shutil.copyfile(enrollment, root/"kit/enrollment.json")
             shutil.copyfile(cfg.config/"host.pem", root/"kit/host.pem")
             assert "authenticated" in client("setup", "--game-bin", game)
+            (root/"kit/enrollment.json").unlink()
+            client("setup", "--game-bin", game, succeeds=False)
+            (root/"kit/host.pem").unlink()
+            assert "Connect.cmd" in client("setup", "--game-bin", game)
             remote = root / "1465360/remote"
             remote.mkdir(parents=True)
             level = "level_us_01_01"
@@ -96,6 +105,37 @@ def main():
             client("campaign", "pose-capture", "--truck", truck)
             client("campaign", "pose-apply", "--truck", truck, "--expected", hashlib.sha256(raw_map).hexdigest())
             assert (remote / f"sts_{level}.cfg").read_bytes() == raw_map
+            assert "testing" in client("worlds")
+            join = ("connect", "--world", "testing", "--remote", remote, "--slot", 4, "--prepare-only")
+            client(*join)
+            home = root/"profile/SnowRunnerDedicatedPOC"
+            player = settings(home)
+            binding = request(home, player, "world-session", json.dumps({"world":"testing"}), scoped=False)
+            player["session"] = binding["session"]
+            initial = saved_target(raw_map, truck, level)
+            reg = request(home, player, "vehicles/register", json.dumps({k:initial[k] for k in ("map","anchor","identity")}))
+            assert reg["revision"] == 1 and same_pose(reg["checkpoint"], initial)
+            player["vehicle"] = reg["vehicle"]
+            target = dict(initial, position=[120,20,105], orientation=[0,0,1,0,1,0,-1,0,0])
+            request(home, player, "vehicles/checkpoint", json.dumps({"target":target,"expected_revision":1}))
+            request(home, player, "world-session/leave", "{}")
+            stop.set()
+            worker.join(5)
+            assert not worker.is_alive()
+            runtime.db.close()
+            runtime = Runtime(cfg)
+            stop = threading.Event()
+            worker = threading.Thread(target=serve,args=(runtime,stop,"127.0.0.1"))
+            worker.start()
+            assert "Restored verified vehicle checkpoint at revision 2" in client(*join)
+            dst = remote / f"3_sts_{level}.cfg"
+            assert same_pose(saved_target(dst.read_bytes(), truck, level), target)
+            assert (remote / f"sts_{level}.cfg").read_bytes() == raw_map
+            assert (remote/"CompleteSave.cfg").read_bytes() == original
+            stale = current.read_bytes() + b"\0"
+            current.write_bytes(stale)
+            client(*join, succeeds=False)
+            assert current.read_bytes() == stale
             runtime.revoke("test_guest")
             client("diagnose", succeeds=False)
         finally:
@@ -108,7 +148,8 @@ def main():
         assert not (root / "profile/SnowRunnerDedicatedPOC/connection.ini").exists()
         print("Packaged EXE passed collision refusal, shared loader preservation, install, upgrade, enrollment, "
               "authenticated TLS, checkpoint staging, clock, discovery and CK1500 pose round-trip, "
-              "stale hash and occupied-slot refusal, revoked credential and uninstall.")
+              "managed world selection, owned vehicle registration, full-pose restore after a real service restart, "
+              "foreign campaign, stale hash and occupied-slot refusal, revoked credential and uninstall.")
 
 
 if __name__ == "__main__":

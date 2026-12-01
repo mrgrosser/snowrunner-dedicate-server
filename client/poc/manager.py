@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi")
@@ -156,8 +156,12 @@ def configure(home, enrollment, cert):
     certificate = cert.read_bytes().strip()
     if not re.fullmatch(rb"-----BEGIN CERTIFICATE-----\s+[a-zA-Z0-9+/=\s]+-----END CERTIFICATE-----", certificate):
         raise ValueError("Select the server's public PEM certificate supplied by the administrator.")
-    text = "[world]\n" + "".join(f"{key}={value}\n" for key, value in data.items())
     replace(home / "host.pem", certificate + b"\n")
+    write_config(home, data)
+
+
+def write_config(home, data):
+    text = "[world]\n" + "".join(f"{key}={value}\n" for key, value in data.items())
     replace(home / "connection.ini", text.encode("ascii"))
 
 
@@ -183,15 +187,24 @@ def settings(home):
     ini.read(home / "connection.ini", encoding="ascii")
     if not ini.has_section("world"):
         raise ValueError("Configure an enrolled player first.")
-    return validated(ini["world"])
+    stored = ini["world"]
+    result = validated(stored)
+    for key, pattern in (("require_session","1"), ("session", "[0-9a-f]{32}"),
+                         ("udp_key", "[0-9a-f]{64}"), ("vehicle", "[0-9a-f]{32}")):
+        if key in stored and re.fullmatch(pattern, stored[key]):
+            result[key] = stored[key]
+    return result
 
 
 def interactive():
     # Keep the frozen distribution independent of GUI frameworks and a Python install.
     print("SnowRunner Dedicated Server POC", VERSION)
-    print("1 Install or upgrade   2 Configure   3 Diagnose   4 Prepare empty slot   5 Launch   6 Uninstall")
-    choice = input("Choose 1–6: ").strip()
+    print("1 Install or upgrade   2 Configure   3 Diagnose   4 Prepare empty slot   5 Launch   6 Uninstall   7 Connect to world")
+    choice = input("Choose 1–7: ").strip()
     actions = {"1":"install", "2":"configure", "3":"diagnose", "4":"prepare", "5":"launch", "6":"uninstall"}
+    if choice == "7":
+        return argparse.Namespace(action="connect", host=None, world=None, remote=None, slot=None,
+                                  truck=None, prepare_only=False, reserve_existing=None)
     if choice not in actions:
         raise ValueError("Choose one listed action.")
     args = argparse.Namespace(action=actions[choice])
@@ -209,44 +222,75 @@ def interactive():
     return args
 
 
-def fetch(home, endpoint, body=None):
-    data = settings(home)
+class ServiceError(ValueError):
+    def __init__(self, status, message):
+        self.status = status
+        super().__init__(message)
+
+
+def request(home, data, endpoint, body=None, *, scoped=True):
     bearer = hmac.digest(bytes.fromhex(data["key"]), b"checkpoint-v1", "sha256").hex()
-    headers = f"Authorization: Bearer {bearer}\nX-Player: {data['player']}\nX-World: {data['world']}\n".encode("ascii")
+    headers = f"Authorization: Bearer {bearer}\nX-Player: {data['player']}\n"
+    if scoped:
+        headers += f"X-World: {data['world']}\n"
+        for name, value in (("X-Session", data.get("session")), ("X-Vehicle", data.get("vehicle"))):
+            if value:
+                headers += f"{name}: {value}\n"
     curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe"
     url = f"https://{data['host']}:{data['https_port']}/{endpoint}"
     # No redirects, system proxy, credentials in argv, or certificate trust overrides.
-    run = subprocess.run([str(curl), "--disable", "--silent", "--show-error", "--fail",
+    run = subprocess.run([str(curl), "--disable", "--silent", "--show-error", "--write-out", "\n%{http_code}",
         "--noproxy", "*", "--max-time", "8", "--max-filesize", "65536",
         "--cacert", str(home / "host.pem"), "--header", "@-",
         *(["--data-raw", body] if body is not None else []), url],
-        input=headers, capture_output=True)
+        input=headers.encode("ascii"), capture_output=True)
     if run.returncode:
         raise ValueError("HTTPS request failed: " + run.stderr.decode(errors="replace").strip())
-    record = json.loads(run.stdout)
-    if record.get("world") != data["world"]:
+    payload, _, code = run.stdout.rpartition(b"\n")
+    if code != b"200" and code != b"201":
+        raise ServiceError(int(code), f"Server rejected {endpoint} (HTTP {code.decode()}).")
+    record = json.loads(payload)
+    if scoped and record.get("world") != data["world"]:
         raise ValueError("Authenticated response is for another world. Verify your enrollment.")
     return record
+
+
+def fetch(home, endpoint, body=None):
+    return request(home, settings(home), endpoint, body)
 
 
 def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-    if args.action == "setup":
+    if args.action in ("connect", "worlds"):
+        from world_connection import connect
+        connect(args, home)
+    elif args.action == "setup":
         game_closed()
         game = args.game_bin or steam_bin()
         if not game:
             game = Path(input("Enter the Steam SnowRunner Sources\\Bin folder: ").strip().strip('"'))
         game = verify_game(game)
         cert = kit / "host.pem"
-        enrollment = json.loads((kit / "enrollment.json").read_text(encoding="utf-8-sig"))
+        receipt = kit / "enrollment.json"
+        if cert.exists() != receipt.exists():
+            raise ValueError("The extracted kit must contain both enrollment.json and host.pem, or neither.")
+        if receipt.exists():
+            enrollment = json.loads(receipt.read_text(encoding="utf-8-sig"))
+        else:
+            enrollment = validated(settings(home))
+            cert = home / "host.pem"
         with tempfile.TemporaryDirectory() as tmp:
             temporary = Path(tmp)
             configure(temporary, enrollment, cert)
-            verified = fetch(temporary, "checkpoint")
+            profile = settings(temporary)
+            available = request(temporary, profile, "worlds", scoped=False)["worlds"]
+            if not any(item.get("world") == profile["world"] for item in available):
+                raise ValueError("The enrolled world is absent from the authenticated server list.")
             install(game, kit / "payload", home)
-            configure(home, enrollment, cert)
-        print(f"Installed and authenticated to {verified['world']}. Launch SnowRunner normally through Steam.")
+            if receipt.exists():
+                configure(home, enrollment, cert)
+        print(f"Installed and authenticated to {profile['world']}. Double-click Connect.cmd to select a world and launch.")
     elif args.action == "install":
         game_closed()
         install(verify_game(args.game_bin), kit / "payload", home)
@@ -298,6 +342,17 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
+    for name in ("connect", "worlds"):
+        action = subs.add_parser(name, help="Choose and join a world" if name == "connect" else "List accessible worlds")
+        action.add_argument("--host", help="Connect to this address using your enrolled certificate")
+        if name == "connect":
+            action.add_argument("--world")
+            action.add_argument("--remote", type=Path, help="Steam account's 1465360/remote folder")
+            action.add_argument("--slot", type=int, choices=(2,3,4), help="Empty slot to stage")
+            action.add_argument("--truck", help="Choose a saved CK1500 identity if several are available")
+            action.add_argument("--reserve-existing", metavar="CAMPAIGN_SHA256",
+                help="Explicitly dedicate the existing --remote/--slot after checking its campaign SHA256")
+            action.add_argument("--prepare-only", action="store_true", help="Register and restore, then leave without launching")
     subs.add_parser("setup", help="Install and verify adjacent private enrollment.json and host.pem").add_argument("--game-bin", type=Path)
     subs.add_parser("install", help="Install or upgrade").add_argument("--game-bin", required=True, type=Path)
     config = subs.add_parser("configure")

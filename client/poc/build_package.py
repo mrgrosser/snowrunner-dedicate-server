@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 LOADER = "0fe291f24e3a15ea942fab8756e1fa89b4a8860ace1db604cfbfad5401a51e05"
 
 
@@ -51,6 +51,7 @@ def main():
         (payload / "files.json").write_text(json.dumps({f.name: sha(f) for f in payload.iterdir()}, indent=2))
         shutil.copyfile(HERE / "README.md", package / "README.md")
         shutil.copyfile(HERE / "Setup.cmd", package / "Setup.cmd")
+        shutil.copyfile(HERE / "Connect.cmd", package / "Connect.cmd")
         shutil.copyfile(HERE / "UAL-LICENSE.txt", licenses / "Ultimate-ASI-Loader.txt")
         shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", licenses / "Python.txt")
         dist = importlib.metadata.distribution("pyinstaller")
