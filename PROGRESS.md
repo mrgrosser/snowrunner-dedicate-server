@@ -1,3 +1,11 @@
+# Docker proof of concept
+
+Linux VM, amd64, Docker Engine 29.10.1 and Compose 5.8.1. Commit `d5c65e5` built and ran as UID 10001. Docker reported healthy with the private UDP game port and both private HTTPS ports published. A timestamped verification world retained its custom clock and revision after a normal container restart. The server logged a graceful shutdown and subsequent readiness. World data and server identity use separate persistent volumes.
+
+Cross-machine protocol check. A synthetic player on the Windows development machine enrolled over pinned TLS, reported map, client metadata and pose to the Linux VM over signed UDP, received its checkpoint, appeared in the authenticated dashboard, and lost access on revocation. The test detected a host clock difference of roughly three seconds. The enhanced protocol returns nonce-bound signed server time to calibrate telemetry without expanding its freshness window. A separate real gaming-PC acceptance is required.
+
+The Windows workstation downloaded the generic 0.1.0 installer from authenticated HTTPS and verified its SHA-256. The corrected signed-time protocol passed a separate cross-machine exchange, including session expiry and durable telemetry. Thirty-three tests passed in the non-root Linux image. Player setup for the first gaming-PC run is ready.
+
 # Development handoff
 
 Milestone 0 complete, Milestone 1 under investigation. Baseline tag: milestone-0-baseline. Starting revision fd2ce9a. The installed Steam client was launched and Start Co-op reached save selection. Both networking libraries were loaded. The validator passed, all five existing unit tests passed, and the live session observer returned aggregate socket counts. Static reference search returned no matches even for the lobby control string.
@@ -97,10 +105,3 @@ Real session, corrected package comparison. The aligned full contract again gave
 Real session, level identification. An independent loopback challenge to the installed game extension returned `mod_level_sr_center_yard`. Run `python server/level_session.py --expect-level mod_level_sr_center_yard --seconds 30` during a yard session to repeat the measurement. The SDK can retain a map name on return to menu. Active scene and chassis lifetime still require separate checks.
 
 Real session, authenticated command receipt. In the locator-only yard the receiver verified the running game image, checked the original local and separate chassis, and polled a temporary standalone HTTPS server with enrolled credentials and a pinned certificate. The command began at the observed (−3657, 20709, 1000) mm and targeted (−2657, 20709, 1000) mm. The receiver validated it and suppressed its redelivery. The game-side movement callback remains missing. Verified one-metre moves: zero.
-# Docker proof of concept
-
-Linux VM, amd64, Docker Engine 29.10.1 and Compose 5.8.1. Commit `d5c65e5` built and ran as UID 10001. Docker reported healthy with the private UDP game port and both private HTTPS ports published. A timestamped verification world retained its custom clock and revision after a normal container restart. The server logged a graceful shutdown and subsequent readiness. World data and server identity use separate persistent volumes.
-
-Cross-machine protocol check. A synthetic player on the Windows development machine enrolled over pinned TLS, reported map, client metadata and pose to the Linux VM over signed UDP, received its checkpoint, appeared in the authenticated dashboard, and lost access on revocation. The test detected a host clock difference of roughly three seconds. The enhanced protocol returns nonce-bound signed server time to calibrate telemetry without expanding its freshness window. A separate real gaming-PC acceptance is required.
-
-## Earlier development evidence

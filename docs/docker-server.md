@@ -43,6 +43,10 @@ Transfer the public `host.pem` over the verified SSH connection. Use that certif
 
 Use the dashboard to enroll a different player ID for each PC. It returns the player's credential on enrollment. Transfer that credential privately to that player along with the public certificate, port numbers and selected world. Revocation invalidates the enrollment. The dashboard also lists worlds, settings, current sessions, recent events, vehicle reports and backups. The client download becomes available once the deployment has its versioned Windows archive.
 
+Publish the release ZIP with `sh deployment/install-client.sh /path/to/generic.zip TRUSTED_SHA256`. In the dashboard, download the Windows kit and public certificate and use **Save enrollment.json** immediately after enrolling the player. Place the certificate and enrollment beside the extracted `Setup.cmd`, close SnowRunner, and run setup on the gaming PC. The initial connection can use an existing disposable campaign. For owned test-slot setup and checkpoint restoration, see the [Windows client guide](../client/poc/README.md).
+
+The generated certificate lasts 365 days and includes the public host chosen on first launch. Before changing that address or renewing the certificate, stop the service, back up its configuration volume, archive the old key/certificate pair outside the active config directory, then restart and distribute the new public certificate privately. Preserve the enrollments and admin token.
+
 ## Verification and diagnosis
 
 On initial deployment of an idle stack, `sh deployment/verify_restart.sh` creates a timestamped test world, verifies it via authenticated HTTPS, restarts the server and verifies its stored hour and revision again. Active players will briefly disconnect during this test.

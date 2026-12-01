@@ -1,7 +1,7 @@
 # Docker development queue
 
-1. Deploy the committed revision on the dedicated Linux host. Check the authenticated dashboard and restart persistence with the normal Docker volumes.
-2. Install the single versioned client package and connect through Steam. Inspect real map, vehicle, credentials, session expiry and reconnection on the VM.
+1. Monitor the enrolled gaming PC on the deployed dashboard while it launches the unified client, loads the disposable campaign, and drives. Capture map, extension version, vehicle position, heading, disconnect, and reconnect. The Docker health, database restart, authentication, and Windows-to-Linux protocol checks have passed.
+2. Compare the actual retail readings with the stored vehicle checkpoint. Verify any unknown fields on the dashboard against the client log.
 3. Verify recovery in a designated disposable campaign. Resume native movement against this deployment.
 
 ## Preserved Milestone 5A queue
