@@ -129,6 +129,12 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 self.send_error(403)
                 return False
             self.authorized_key = key
+            self.world = active_world()
+            expected = self.headers.get_all("X-World")
+            if expected is not None and expected != [self.world]:
+                self.send_error(409, "Selected world differs from requested world")
+                return False
+            self.scope = {"world": self.world} if expected else {}
             return True
 
         def reply(self, data):
@@ -144,7 +150,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
         def do_GET(self):
             if not self.authorized():
                 return
-            self.world = world = active_world()
+            world = self.world
             if self.path == "/checkpoint":
                 self.reply(manifest(directory, world))
             elif self.path == "/vehicle-checkpoint" and last_pose is not None:
@@ -171,12 +177,12 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 if target is None:
                     self.send_error(404)
                     return
-                self.reply(json.dumps({"revision": record["revision"], "target": target}).encode())
+                self.reply(json.dumps({**self.scope, "revision": record["revision"], "target": target}).encode())
             elif self.path == "/discovery":
                 with closing(sqlite3.connect(directory / "world.sqlite")) as db:
                     record = dispatch(db, {"op": "get", "world": world})
                 flags = record["state"]["maps"].get(BLACK_RIVER, {}).get("discovery", {})
-                self.reply(json.dumps({"revision": record["revision"], "level": BLACK_RIVER,
+                self.reply(json.dumps({**self.scope, "revision": record["revision"], "level": BLACK_RIVER,
                                        "towers": sorted(k for k in TOWERS if flags.get(k) is True)}).encode())
             else:
                 self.send_error(404)
@@ -184,7 +190,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
         def do_POST(self):
             if not self.authorized():
                 return
-            self.world = world = active_world()
+            world = self.world
             if self.path not in ("/discovery", "/parking", "/pose"):
                 self.send_error(404)
                 return
@@ -201,7 +207,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             except ValueError:
                 self.send_error(400)
                 return
-            self.reply(json.dumps({"revision": revision}).encode())
+            self.reply(json.dumps({**self.scope, "revision": revision}).encode())
 
         def log_message(self, *args):
             pass

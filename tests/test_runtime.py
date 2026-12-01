@@ -95,7 +95,7 @@ class RuntimeTest(unittest.TestCase):
         def request(port, path, headers, payload=None):
             with closing(http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=2)) as conn:
                 conn.request("GET" if payload is None else "POST", path, headers=headers,
-                             body=json.dumps(payload) if payload else None)
+                             body=json.dumps(payload) if isinstance(payload, dict) else payload)
                 response = conn.getresponse()
                 if port == self.cfg.https and response.status == 200:
                     self.assertLess(abs(time.time()*1000 - int(response.getheader("X-Server-Time-Ms"))), 2000)
@@ -143,6 +143,19 @@ class RuntimeTest(unittest.TestCase):
                              dict(world="second", map="level_us_01_01", hour=8))[0], 200)
             self.assertEqual(request(self.cfg.admin_port, "/api/worlds/select", headers, dict(world="second"))[0], 200)
             self.assertIsNone(json.loads(request(self.cfg.https, "/vehicle-checkpoint", player_auth)[1])["telemetry"])
+            wrong = {**player_auth, "X-World":"first"}
+            scoped = {**player_auth, "X-World":"second"}
+            target = dict(identity="0123456789abcdef", map="level_us_01_01", anchor="1488", position=[1,2,3])
+            pose = dict(target, orientation=[1,0,0,0,1,0,0,0,1])
+            for path, payload in (("/discovery", b"US_01_01_W3"), ("/parking", target), ("/pose", pose)):
+                self.assertEqual(request(self.cfg.https, path, wrong)[0], 409)
+                self.assertEqual(request(self.cfg.https, path, wrong, payload)[0], 409)
+            self.assertEqual(json.loads(request(self.cfg.https, "/checkpoint", scoped)[1])["revision"], 1)
+            for path, payload in (("/discovery", b"US_01_01_W3"), ("/parking", target), ("/pose", pose)):
+                status, body = request(self.cfg.https, path, scoped, payload)
+                self.assertEqual((status, json.loads(body)["world"]), (200,"second"))
+                self.assertEqual(json.loads(request(self.cfg.https, path, scoped)[1])["world"], "second")
+                self.assertNotIn("world", json.loads(request(self.cfg.https, path, player_auth)[1]))
         finally:
             stop.set()
             worker.join(5)
@@ -154,6 +167,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.runtime.metrics()["previous_sessions"], [])
         self.runtime.select("first")
         stats = self.runtime.metrics()
+        self.assertEqual(stats["world_revision"], 1)
         self.assertEqual({p["player"] for p in stats["previous_sessions"]}, {"guest","observer"})
         activity, = stats["checkpoint_activity"]
         self.assertEqual((activity["player"], activity["method"], activity["endpoint"], activity["response_count"]),
