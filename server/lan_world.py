@@ -39,7 +39,7 @@ class WorldEndpoint:
     def motion(self, packet, now):
         # Positions are millimetres, heading is hundredths of a degree.
         # Each authenticated identity owns a single current driver pose.
-        match = re.fullmatch(rb"SRP1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) ((?:mod_)?level_[a-z0-9_]{1,64}) (get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}) ([a-f0-9]{64})", packet)
+        match = re.fullmatch(rb"SRP1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) ((?:mod_)?level_[a-z0-9_]{1,64}) (peers|get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}) ([a-f0-9]{64})", packet)
         if not match:
             return
         player, stamp, nonce, level, command = match.groups()[:5]
@@ -58,6 +58,10 @@ class WorldEndpoint:
                 return
             self.live_poses[player] = stamp, level, b" ".join(args)
             result = b"ok"
+        elif action == b"peers":
+            peers = sorted(p for p, (ts, map_id, _) in self.live_poses.items()
+                           if p != player and map_id == level and abs(now * 1000 - ts) <= 2000)
+            result = b" ".join([b"peers", *peers[:32]])
         else:
             pose = self.live_poses.get(args[0])
             if pose and pose[1] == level and abs(now * 1000 - pose[0]) <= 2000:

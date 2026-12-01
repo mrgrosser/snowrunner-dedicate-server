@@ -1,0 +1,132 @@
+import hashlib
+import hmac
+import http.client
+import json
+import secrets
+import ssl
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from checkpoint import make_checkpoint_server
+from lan_world import change, signed
+from runtime import Config, Runtime
+
+
+class WorldAPITest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.cfg = Config(root/"data",root/"config","first","localhost",0,0,0,root/"config"/"admin.token","test")
+        self.start()
+        self.addCleanup(self.stop)
+        self.keys = {p: bytes.fromhex(self.runtime.enroll(p)["key"]) for p in ("driver","reader")}
+        self.level = "level_us_01_01"
+        change(self.runtime.db, "second", self.level, 5)
+        self.native = dict(map=self.level, identity="0123456789abcdef", anchor="1488")
+        self.target = dict(self.native, position=[1,2,3],orientation=[1,0,0,0,1,0,0,0,1])
+
+    def start(self):
+        self.runtime = Runtime(self.cfg)
+        self.http = make_checkpoint_server("127.0.0.1",0,self.cfg.data,lambda:self.runtime.world,
+            self.runtime.credential,self.cfg.config,world_api=self.runtime.world_api)
+        self.thread = threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval":.01})
+        self.thread.start()
+        self.tls = ssl.create_default_context(cafile=str(self.cfg.config/"host.pem"))
+
+    def stop(self):
+        self.http.shutdown()
+        self.http.server_close()
+        self.thread.join()
+        self.runtime.db.close()
+
+    def request(self, path, body=None, *, player="driver", session=None, world=None, vehicle=None, status=200):
+        auth = hmac.digest(self.keys[player],b"checkpoint-v1",hashlib.sha256).hex()
+        headers = {"X-Player":player,"Authorization":"Bearer "+auth}
+        if session:
+            headers.update({"X-Session":session["session"],"X-World": session["world"]})
+        if world:
+            headers["X-World"] = world
+        if vehicle:
+            headers["X-Vehicle"] = vehicle
+        with closing(http.client.HTTPSConnection("127.0.0.1",self.http.server_port,context=self.tls,timeout=3)) as conn:
+            conn.request("GET" if body is None else "POST",path,None if body is None else json.dumps(body),headers)
+            res = conn.getresponse()
+            data = res.read()
+            self.assertEqual(res.status,status)
+            if status == 200:
+                return json.loads(data)
+
+    def test_selection_ownership_revisions_and_restart(self):
+        worlds = self.request("/worlds")
+        self.assertEqual([w["world"] for w in worlds["worlds"]], ["first","second"])
+        session = self.request("/world-session",{"world":"second"},world="second")
+        self.assertEqual(session["hour"],5)
+        self.assertEqual(self.request("/checkpoint",session=session)["world"],"second")
+        first = self.request("/vehicles/register",self.native,session=session)
+        vehicle = first["vehicle"]
+        self.assertEqual(first,dict(world="second",vehicle=vehicle,revision=0,checkpoint=None))
+        self.assertEqual(first,self.request("/vehicles/register",self.native,session=session))
+        with_vehicle = dict(session=session,vehicle=vehicle)
+        put = {"expected_revision":0,"target":self.target}
+        captured = self.request("/vehicles/checkpoint",put,**with_vehicle)
+        self.assertEqual(captured["revision"],1)
+        self.assertEqual(self.request("/vehicles/checkpoint",put,**with_vehicle), captured)
+        stale = dict(put,target=dict(self.target,position=[4,5,6]))
+        self.request("/vehicles/checkpoint",stale,status=409,**with_vehicle)
+        self.request("/vehicles/checkpoint",dict(put,expected_revision=1,target=dict(self.target,anchor="42")),
+                     status=409,**with_vehicle)
+        other = self.request("/world-session",{"world":"second"},player="reader")
+        other_vehicle = self.request("/vehicles/register",self.native,session=other,player="reader")
+        self.assertNotEqual(other_vehicle["vehicle"],vehicle)
+        self.request("/vehicles/checkpoint",session=other,vehicle=vehicle,player="reader",status=409)
+        self.stop()
+        self.start()
+        self.request("/vehicles/checkpoint",status=401,**with_vehicle)
+        again = self.request("/world-session",{"world":"second"})
+        self.assertNotEqual(again["boot_id"],session["boot_id"])
+        self.assertEqual(captured,self.request("/vehicles/register",self.native,session=again))
+        self.assertEqual(captured,self.request("/vehicles/checkpoint",session=again,vehicle=vehicle))
+        self.request("/world-session/leave",{},session=again)
+        self.request("/vehicles/checkpoint",session=again,vehicle=vehicle,status=401)
+        self.runtime.revoke("driver")
+        self.keys["driver"] = bytes.fromhex(self.runtime.enroll("driver")["key"])
+        renewed = self.request("/world-session",{"world":"second"})
+        clean = self.request("/vehicles/register",self.native,session=renewed)
+        self.assertIsNone(clean["checkpoint"])
+        self.assertNotEqual(clean["vehicle"],vehicle)
+
+    def test_scoped_peer_visibility_and_replaced_session_keys(self):
+        a = self.request("/world-session",{"world":"first"})
+        b = self.request("/world-session",{"world":"second"},player="reader")
+        now = time.time()
+
+        def send(session, player, proto, args):
+            stamp = int(now if proto=="SRW2" else now*1000)
+            packet = f"{proto} {player} {stamp} {secrets.token_hex(16)} {self.level} {args}".encode()
+            key = bytes.fromhex(session["udp_key"])
+            reply = self.runtime.packet(signed(key,packet),now)
+            if reply is not None:
+                body = reply.rsplit(b" ",1)[0]
+                self.assertEqual(signed(key,body),reply)
+                return body.split()[2:]
+
+        self.assertEqual(send(a,"driver","SRW2","-1 0")[0], b"first")
+        self.assertEqual(send(a,"driver","SRP1","put 1 2 3 4"),[b"ok"])
+        self.assertEqual(send(b,"reader","SRW2","-1 0")[0], b"second")
+        self.assertEqual(send(b,"reader","SRP1","get driver"),[b"empty"])
+        self.assertEqual(send(b,"reader","SRP1","peers"),[b"peers"])
+        replacement = self.request("/world-session",{"world":"first"},player="reader")
+        self.assertIsNone(send(b,"reader","SRW2","-1 0"))
+        self.assertEqual(send(replacement,"reader","SRW2","-1 0")[0],b"first")
+        self.assertEqual(send(replacement,"reader","SRP1","peers"),[b"peers",b"driver"])
+        self.assertEqual(send(replacement,"reader","SRP1","get driver")[1:],[b"1",b"2",b"3",b"4"])
+        self.assertEqual(self.request("/peers",session=replacement,player="reader")["players"],["driver"])
+        self.runtime.select("second")
+        self.assertEqual(send(a,"driver","SRW2","-1 0")[0],b"first")

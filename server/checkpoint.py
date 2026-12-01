@@ -43,12 +43,12 @@ def discover(db, world, tower):
     raise ValueError("World is busy, retry")
 
 
-def reserve_parking(db, world, player, target, pose=False):
+def validate_target(target, pose=False, level=BLACK_RIVER):
     fields = {"identity", "map", "anchor", "position"}
     if pose:
         fields.add("orientation")
     if (not isinstance(target, dict) or set(target) != fields
-            or target["map"] != BLACK_RIVER or not isinstance(target["identity"], str)
+            or target["map"] != level or not isinstance(target["identity"], str)
             or not re.fullmatch("[a-f0-9]{16}", target["identity"])
             or not isinstance(target["anchor"], str) or not re.fullmatch(r"[0-9]{1,4}", target["anchor"])
             or not isinstance(target["position"], list) or len(target["position"]) != 3
@@ -62,6 +62,10 @@ def reserve_parking(db, world, player, target, pose=False):
         cross = [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
         if max(abs(math.hypot(*axis)-1) for axis in (a,b,c)) > .005 or math.dist(cross,c) > .005:
             raise ValueError("Expected a right-handed rotation")
+
+
+def reserve_parking(db, world, player, target, pose=False):
+    validate_target(target, pose)
     record = dispatch(db, {"op": "get", "world": world})
     targets = record["state"].setdefault("pose_targets" if pose else "parking_targets", {})
     if player in targets:
@@ -113,7 +117,8 @@ def manifest(directory, world):
 
 
 def make_checkpoint_server(host, port, directory, active_world, credential, cert_dir, *, last_pose=None,
-                           auth_error=None, response_sent=None):
+                           auth_error=None, response_sent=None, world_api=None):
+    from world_api import Conflict, ROUTES, StaleSession
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert_dir / "host.pem", cert_dir / "tls.key")
 
@@ -130,12 +135,56 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 return False
             self.authorized_key = key
             self.world = active_world()
+            sessions = self.headers.get_all("X-Session")
+            catalog = world_api is not None and self.path == "/worlds" and self.command == "GET"
+            if sessions is not None and not catalog:
+                try:
+                    if world_api is None or len(sessions) != 1:
+                        raise StaleSession("stale_session")
+                    self.world = world_api.resolve(player, sessions[0])
+                except StaleSession:
+                    self.api_error(401,"stale_session")
+                    return False
             expected = self.headers.get_all("X-World")
-            if expected is not None and expected != [self.world]:
+            selecting = world_api is not None and self.path == "/world-session" and self.command == "POST"
+            if expected is not None and not selecting and not catalog and expected != [self.world]:
                 self.send_error(409, "Selected world differs from requested world")
                 return False
             self.scope = {"world": self.world} if expected else {}
             return True
+
+        def api_error(self, code, error):
+            data = json.dumps({"error":error}).encode()
+            self.send_response(code)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def world_request(self):
+            try:
+                body = None
+                if self.command == "POST":
+                    length = int(self.headers.get("Content-Length","0"))
+                    if self.headers.get("Transfer-Encoding") or not 1 <= length <= 4096:
+                        raise ValueError("Invalid body length")
+                    body = json.loads(self.rfile.read(length))
+                result = world_api.handle(self.path, self.command, self.headers["X-Player"],
+                    self.authorized_key, self.headers, body)
+            except StaleSession:
+                self.api_error(401,"stale_session")
+            except Conflict as err:
+                self.api_error(409,str(err))
+            except PermissionError:
+                self.api_error(403,"invalid_enrollment")
+            except LookupError:
+                self.api_error(404,"not_found")
+            except (ValueError,TypeError,OverflowError,RecursionError):
+                self.api_error(400,"invalid_request")
+            else:
+                self.world = result.get("world",self.world)
+                self.reply(json.dumps(result).encode())
 
         def reply(self, data):
             self.send_response(200)
@@ -151,7 +200,9 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             if not self.authorized():
                 return
             world = self.world
-            if self.path == "/checkpoint":
+            if world_api is not None and self.path in ROUTES:
+                self.world_request()
+            elif self.path == "/checkpoint":
                 self.reply(manifest(directory, world))
             elif self.path == "/vehicle-checkpoint" and last_pose is not None:
                 player = self.headers["X-Player"]
@@ -191,6 +242,9 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             if not self.authorized():
                 return
             world = self.world
+            if world_api is not None and self.path in ROUTES:
+                self.world_request()
+                return
             if self.path not in ("/discovery", "/parking", "/pose"):
                 self.send_error(404)
                 return

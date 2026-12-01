@@ -18,6 +18,7 @@ import admin
 import checkpoint
 from lan_world import WorldEndpoint, change
 from world_store import dispatch, migrate
+from world_api import WorldAPI
 
 
 LEASE_SECONDS = 15
@@ -131,7 +132,14 @@ class Runtime:
             result = change(self.db, self.world, "level_us_01_01", 12)
             if "error" in result:
                 raise RuntimeError("Failed to initialize selected world")
-        self.endpoint = WorldEndpoint(self.db, self.world, self.keys, report=False)
+        self.wire_keys = self.keys.copy()
+        self.endpoints = {}
+        self.world_api = WorldAPI(self)
+
+    def endpoint_for(self, world):
+        if world not in self.endpoints:
+            self.endpoints[world] = WorldEndpoint(self.db, world, self.wire_keys, report=False)
+        return self.endpoints[world]
 
     def read_world(self):
         return dispatch(self.db, {"op": "get", "world": self.world})
@@ -162,14 +170,17 @@ class Runtime:
             path = self.cfg.config / (player + ".ini")
             new_secret(path, f"[world]\nplayer={player}\nkey={key}\n")
             self.keys[player] = bytes.fromhex(key)
+            self.wire_keys[player] = self.keys[player]
             self.files[player] = path
             return dict(player=player, key=key, host=self.cfg.public_host, port=self.cfg.udp,
                         https_port=self.cfg.https, world=self.world)
 
     def forget_session(self, player):
-        self.sessions.pop(player, None)
-        self.endpoint.live_poses.pop(player.encode(), None)
-        self.endpoint.last_report.pop(player, None)
+        session = self.sessions.pop(player, None)
+        if session:
+            endpoint = self.endpoint_for(session["world"])
+            endpoint.live_poses.pop(player.encode(), None)
+            endpoint.last_report.pop(player, None)
 
     def revoke(self, player):
         with self.lock:
@@ -177,14 +188,14 @@ class Runtime:
                 raise ValueError("Unknown player")
             self.files[player].unlink()
             del self.files[player], self.keys[player]
-            self.forget_session(player)
+            self.world_api.close(player)
 
     def disconnect(self, player):
         with self.lock:
             if player not in self.keys:
                 raise ValueError("Unknown player")
             self.blocked[player] = time.time() + LEASE_SECONDS
-            self.forget_session(player)
+            self.world_api.close(player)
 
     def select(self, name):
         ident(name)
@@ -195,10 +206,10 @@ class Runtime:
                 return
             with self.db:
                 self.db.execute("UPDATE runtime_settings SET value=? WHERE name='selected_world'", (name,))
-            self.sessions.clear()
-            self.endpoint.live_poses.clear()
-            self.endpoint.last_report.clear()
-            self.world = self.endpoint.world = name
+            for player in list(self.sessions):
+                if player not in self.world_api.selected:
+                    self.forget_session(player)
+            self.world = name
 
     def expire(self, now):
         for player in list(self.sessions):
@@ -226,13 +237,17 @@ class Runtime:
                      fields[4] != self.sessions[player]["level"].encode("ascii")))):
                 self.rejected()
                 return
-            reply = self.endpoint.handle(data, now)
+            binding = self.world_api.selected.get(player,{})
+            world = binding.get("world",self.world)
+            endpoint = self.endpoint_for(world)
+            reply = endpoint.handle(data, now)
             if reply is None:
                 self.rejected()
                 return
             level = fields[4].decode("ascii")
             if player not in self.sessions:
-                self.sessions[player] = dict(player=player, authenticated=True, connected_at=now,
+                self.sessions[player] = dict(player=player, world=world, vehicle_id=binding.get("vehicle"),
+                    authenticated=True, connected_at=now,
                     last_heartbeat=now, level=level, client_version=None, vehicle_model=None,
                     steam_build=None, position_mm=None, heading_centideg=None, last_telemetry=None,
                     accepted_packets=0, packet_counts={}, last_packet_at=None, last_protocol=None)
@@ -248,7 +263,7 @@ class Runtime:
                 if level != session["level"]:
                     session.update(level=level, position_mm=None, heading_centideg=None,
                                    vehicle_model=None, last_telemetry=None)
-                    self.endpoint.live_poses.pop(player.encode(), None)
+                    endpoint.live_poses.pop(player.encode(), None)
             elif fields[0] == b"SRM1":
                 model = fields[6].decode()
                 session.update(client_version=fields[5].decode(), vehicle_model=None if model == "unknown" else model,
@@ -259,9 +274,9 @@ class Runtime:
             with self.db:
                 if fields[0] == b"SRP1" and fields[5] == b"put":
                     self.db.execute("INSERT OR REPLACE INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",
-                                    (self.world, player, level, x, y, z, heading, now))
+                                    (world, player, level, x, y, z, heading, now))
                 self.db.execute("INSERT OR REPLACE INTO session_diagnostics VALUES (?,?,?,?)",
-                                (self.world, player, self.enrollment(player), json.dumps(session)))
+                                (world, player, self.enrollment(player), json.dumps(session)))
             return reply
 
     def enrollment(self, player):
@@ -295,7 +310,7 @@ class Runtime:
             previous = []
             for player, owner, summary in self.db.execute(
                     "SELECT player,enrollment,summary FROM session_diagnostics WHERE world=?", (self.world,)):
-                if player not in self.sessions and self.enrollment(player) == owner:
+                if self.sessions.get(player,{}).get("world") != self.world and self.enrollment(player) == owner:
                     previous.append(json.loads(summary))
             activity = [dict(player=p, response_count=count, last_response_at=stamp, method=verb, endpoint=path)
                         for p, owner, count, stamp, verb, path in self.db.execute(
@@ -319,7 +334,7 @@ def serve(runtime, stop, bind="0.0.0.0"):
         sock.settimeout(0.5)
         http = stack.enter_context(checkpoint.make_checkpoint_server(bind, cfg.https, cfg.data, current,
             runtime.credential, cfg.config, last_pose=runtime.last_pose, auth_error=runtime.rejected,
-            response_sent=runtime.checkpoint_sent))
+            response_sent=runtime.checkpoint_sent, world_api=runtime.world_api))
         ui = stack.enter_context(admin.make_server(bind, cfg.admin_port, current, runtime.db_path, cfg.token,
             runtime.metrics, cert_file=cfg.config / "host.pem", key_file=cfg.config / "tls.key",
             backup_dir=cfg.data / "backups", disconnect=runtime.disconnect, settings={

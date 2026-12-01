@@ -1,0 +1,156 @@
+"""Authenticated per-enrollment world selection and revisioned native vehicle checkpoints."""
+import json
+import re
+import secrets
+import time
+
+from checkpoint import validate_target
+from world_store import dispatch
+
+
+ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
+          "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET"}
+
+
+class Conflict(ValueError):
+    pass
+
+
+class StaleSession(ValueError):
+    pass
+
+
+def fields(body, expected):
+    if not isinstance(body, dict) or set(body) != set(expected):
+        raise ValueError("Unexpected request fields")
+
+
+class WorldAPI:
+    def __init__(self, runtime):
+        self.runtime = runtime
+        self.boot_id = secrets.token_hex(16)
+        self.selected = {}
+        with runtime.db:
+            runtime.db.execute("""CREATE TABLE IF NOT EXISTS registered_vehicles (
+                vehicle TEXT PRIMARY KEY, world TEXT NOT NULL, owner TEXT NOT NULL, player TEXT NOT NULL,
+                identity TEXT NOT NULL, level TEXT NOT NULL, anchor TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 0, checkpoint TEXT,
+                UNIQUE(world,owner,identity))""")
+
+    def resolve(self, player, session):
+        with self.runtime.lock:
+            binding = self.selected.get(player)
+            if not binding or not secrets.compare_digest(binding["session"].encode(), session.encode("utf8")):
+                raise StaleSession("stale_session")
+            return binding["world"]
+
+    def close(self, player):
+        self.runtime.forget_session(player)
+        self.selected.pop(player, None)
+        if player in self.runtime.keys:
+            self.runtime.wire_keys[player] = self.runtime.keys[player]
+        else:
+            self.runtime.wire_keys.pop(player, None)
+
+    def handle(self, path, method, player, key, headers, body):
+        r = self.runtime
+        with r.lock:
+            if r.credential(player) != key:
+                raise PermissionError("Enrollment changed")
+            if method not in ROUTES[path].split():
+                raise ValueError("Unsupported method")
+            if path == "/worlds":
+                worlds = []
+                for name, rev, raw in r.db.execute("SELECT id,revision,state FROM worlds ORDER BY id"):
+                    state = json.loads(raw)
+                    worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
+                return {"worlds":worlds, "boot_id":self.boot_id}
+            if path == "/world-session":
+                fields(body, ["world"])
+                name = body["world"]
+                if not isinstance(name,str) or not re.fullmatch(r"[a-z0-9_-]{1,32}", name):
+                    raise ValueError("Invalid world name")
+                if headers.get_all("X-World") not in (None,[name]):
+                    raise Conflict("Wrong world")
+                record = dispatch(r.db, {"op":"get","world":name})
+                if "error" in record:
+                    raise LookupError("World not found")
+                self.close(player)
+                session = secrets.token_hex(16)
+                self.selected[player] = {"world":name,"session":session}
+                r.wire_keys[player] = secrets.token_bytes(32)
+                return dict(world=name, revision=record["revision"], level=record["state"]["active_map"],
+                            hour=record["state"]["clock_hour"], session=session, udp_key=r.wire_keys[player].hex(),
+                            boot_id=self.boot_id)
+            world = self.resolve(player, headers.get("X-Session",""))
+            if headers.get_all("X-World") != [world]:
+                raise Conflict("Wrong world")
+            if path == "/world-session/leave":
+                fields(body, [])
+                self.close(player)
+                return {"world":world}
+            if path == "/peers":
+                r.expire(time.time())
+                return {"world":world,"players":sorted(p for p,s in r.sessions.items()
+                        if p != player and s["world"] == world)}
+            owner = r.enrollment(player)
+            if path == "/vehicles/register":
+                vehicle = self.register(world, owner, player, body)
+            else:
+                vehicle = headers.get("X-Vehicle", "")
+                if self.selected[player].get("vehicle") != vehicle:
+                    raise Conflict("Register this vehicle in this session first")
+            return self.checkpoint(world, owner, vehicle, body, update=method == "POST" and path == "/vehicles/checkpoint")
+
+    def register(self, world, owner, player, body):
+        r = self.runtime
+        fields(body, ["identity","map","anchor"])
+        identity, level, anchor = (body[k] for k in ("identity","map","anchor"))
+        if not (isinstance(identity,str) and re.fullmatch(r"[0-9a-f]{16}", identity)
+                and isinstance(anchor,str) and re.fullmatch(r"[0-9]{1,4}",anchor)
+                and isinstance(level,str) and re.fullmatch(r"(?:mod_)?level_[a-z0-9_]{1,64}",level)):
+            raise ValueError("Invalid native vehicle binding")
+        if dispatch(r.db, {"op":"get","world":world})["state"]["active_map"] != level:
+            raise Conflict("Vehicle belongs to another map")
+        with r.db:
+            r.db.execute("""INSERT INTO registered_vehicles(vehicle,world,owner,player,identity,level,anchor)
+                VALUES(?,?,?,?,?,?,?) ON CONFLICT(world,owner,identity) DO NOTHING""",
+                (secrets.token_hex(16),world,owner,player,identity,level,anchor))
+        vehicle, stored_level, stored_anchor = r.db.execute("""SELECT vehicle,level,anchor
+            FROM registered_vehicles WHERE world=? AND owner=? AND identity=?""",
+            (world,owner,identity)).fetchone()
+        if (level,anchor) != (stored_level,stored_anchor):
+            raise Conflict("Native vehicle binding changed")
+        self.selected[player]["vehicle"] = vehicle
+        if player in r.sessions:
+            r.sessions[player]["vehicle_id"] = vehicle
+        return vehicle
+
+    def checkpoint(self, world, owner, vehicle, body, *, update):
+        r = self.runtime
+        record = r.db.execute("""SELECT identity,level,anchor,revision,checkpoint FROM registered_vehicles
+            WHERE world=? AND owner=? AND vehicle=?""", (world,owner,vehicle)).fetchone()
+        if record is None:
+            raise LookupError("Vehicle not registered")
+        identity,level,anchor,revision,raw = record
+        saved = json.loads(raw) if raw else None
+        if update:
+            fields(body, ["expected_revision","target"])
+            target = body["target"]
+            expected = body["expected_revision"]
+            if type(expected) is not int or expected < 0:
+                raise ValueError("Invalid expected revision")
+            validate_target(target, pose=True, level=level)
+            if target["identity"] != identity or target["anchor"] != anchor:
+                raise Conflict("Native vehicle binding changed")
+            if expected != revision and not (target == saved and expected == revision-1):
+                raise Conflict("Stale checkpoint revision")
+            if target != saved:
+                with r.db:
+                    updated = r.db.execute("""UPDATE registered_vehicles SET checkpoint=?,revision=revision+1
+                        WHERE vehicle=? AND revision=?""", (json.dumps(target, allow_nan=False), vehicle,expected))
+                    if updated.rowcount != 1:
+                        raise Conflict("Stale checkpoint revision")
+                revision += 1
+                saved = target
+        return dict(world=world,vehicle=vehicle,revision=revision,checkpoint=saved)
