@@ -12,6 +12,8 @@ RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-bina
 COPY server/ server/
 COPY web/ web/
 COPY deployment/healthcheck.py deployment/healthcheck.py
+# The deployment checkout can have umask 077. Only application code is in /app.
+RUN chmod -R a+rX /app
 USER 10001:10001
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=3 CMD ["python","deployment/healthcheck.py"]
 ENTRYPOINT ["python","server/runtime.py"]

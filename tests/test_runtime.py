@@ -95,6 +95,18 @@ class RuntimeTest(unittest.TestCase):
                     peer.sendto(msg, ("127.0.0.1", self.cfg.udp))
                     reply = peer.recv(1024)
                     self.assertEqual(reply, signed(self.key, reply.rsplit(b" ", 1)[0]))
+                other = bytes.fromhex(self.runtime.enroll("observer")["key"])
+                for kind, args in (("SRW1", "-1 0"), ("SRP1", "get guest")):
+                    stamp = int(time.time() * (1 if kind == "SRW1" else 1000))
+                    nonce = secrets.token_hex(16)
+                    msg = signed(other, f"{kind} observer {stamp} {nonce} {self.level} {args}".encode())
+                    peer.sendto(msg, ("127.0.0.1", self.cfg.udp))
+                    reply = peer.recv(1024)
+                    body = reply.rsplit(b" ", 1)[0]
+                    self.assertEqual(reply, signed(other, body))
+                    self.assertEqual(body.split()[1].decode(), nonce)
+                    if kind == "SRP1":
+                        self.assertEqual(body.split()[3:], [b"1000", b"2000", b"-3000", b"100"])
             player_auth = {"X-Player":"guest", "Authorization":"Bearer " + hmac.digest(
                 self.key, b"checkpoint-v1", hashlib.sha256).hex()}
             self.assertEqual(request(self.cfg.https, "/vehicle-checkpoint", headers)[0], 403)
