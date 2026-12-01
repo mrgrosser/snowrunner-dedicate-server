@@ -10,6 +10,8 @@ import subprocess
 import struct
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import threading
 import zipfile
 import zlib
@@ -20,7 +22,7 @@ from runtime import Config, Runtime, serve
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1] / "tools")]
 from manager import request, settings
-from world_connection import same_pose, saved_target
+from world_connection import Connection, same_pose, saved_target
 
 
 def port(kind=socket.SOCK_STREAM):
@@ -113,6 +115,19 @@ def main():
             binding = request(home, player, "world-session", json.dumps({"world":"testing"}), scoped=False)
             player["session"] = binding["session"]
             initial = saved_target(raw_map, truck, level)
+            args = SimpleNamespace(remote=remote,slot=4,truck=None,reserve_existing=None)
+            manager = Connection(home,player,args,binding)
+            manager.enter()
+            assert "vehicle" not in manager.state
+            manager.map_file.write_bytes(raw_map)
+            for unused in range(2):
+                time.sleep(.55)
+                receipt = dict(world="testing",player=player["player"],level=level,authenticated=True,
+                               observation_id=player["observation_id"], binding=1,game_pid=1,
+                               captured_at_ms=time.time_ns()//1000000, position_m=initial["position"],
+                               orientation=initial["orientation"])
+                (home/"native-state.json").write_text(json.dumps(receipt))
+                manager.capture()
             reg = request(home, player, "vehicles/register", json.dumps({k:initial[k] for k in ("map","anchor","identity")}))
             assert reg["revision"] == 1 and same_pose(reg["checkpoint"], initial)
             player["vehicle"] = reg["vehicle"]

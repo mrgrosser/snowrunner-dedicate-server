@@ -9,7 +9,7 @@ from world_store import dispatch
 
 
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
-          "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET"}
+          "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET"}
 
 
 class Conflict(ValueError):
@@ -100,6 +100,12 @@ class WorldAPI:
                 r.expire(time.time())
                 return {"world":world,"players":sorted(p for p,s in r.sessions.items()
                         if p != player and s["world"] == world and s["managed"])}
+            if path == "/vehicles/unbind":
+                fields(body, [])
+                self.selected[player].pop("vehicle", None)
+                if player in r.sessions:
+                    r.sessions[player]["vehicle_id"] = None
+                return {"world":world}
             owner = r.enrollment(player)
             if path == "/vehicles/register":
                 vehicle = self.register(world, owner, player, body)

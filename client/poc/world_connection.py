@@ -6,8 +6,10 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import time
 
+from association import associated_identity, valid_receipt
 from campaign import BLACK_RIVER, scoped_record
 from join_world import install as stage_world
 from manager import (ServiceError, game_closed, replace, request, settings, validated,
@@ -93,7 +95,11 @@ class Connection:
         self.state = json.loads(self.ledger.read_text()) if self.ledger.is_file() else {}
         self.cached = None
         self.last_file_hash = None
-        self.waiting_ids = None
+        self.proof = None
+        self.active = None
+        self.started_ns = time.time_ns()
+        self.cfg["observation_id"] = secrets.token_hex(16)
+        self.cfg.pop("vehicle", None)
         if self.state:
             self.remote = remote_folder(Path(self.state["remote"]))
             self.slot = self.state["slot"]
@@ -141,6 +147,8 @@ class Connection:
         if self.state.get("campaign_hash", digest) != digest and args.reserve_existing != digest:
             raise ValueError("The dedicated campaign changed outside a witnessed session. No restore was performed. "
                              "To rededicate this same test slot, inspect it and supply --reserve-existing with its current SHA256.")
+        if self.state.get("campaign_hash", digest) != digest:
+            self.archive_binding()
         self.state["campaign_hash"] = digest
         self.save()
         # Let the existing manual operations work only on the currently selected world.
@@ -168,25 +176,28 @@ class Connection:
         after = self.map_file.stat()
         if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size) or self.map_file.read_bytes() != raw:
             return None
+        self.snapshot_ns = after.st_mtime_ns
         return raw
 
-    def register(self, raw):
-        choices = candidates(raw)
-        identity = self.state.get("identity") or self.args.truck
-        if not identity and len(choices) == 1:
-            identity = next(iter(choices))
-        if not identity and choices:
-            ids = tuple(sorted(choices))
-            if ids != self.waiting_ids:
-                print("World and live telemetry are available. Vehicle checkpoint registration is pending. "
-                      "Several saved CK1500s exist. Select a verified saved identity on reconnect with --truck: "
-                      + ", ".join(ids), flush=True)
-                self.waiting_ids = ids
-            return None
-        if identity not in choices:
-            if self.state.get("identity"):
-                raise ValueError("The registered truck is absent from this save. Its reservation was preserved.")
-            return None
+    def archive_binding(self):
+        if self.state.get("identity") or self.state.get("pending"):
+            raw = json_bytes(self.state)
+            backup = self.home / "backups" / ("binding-" + hashlib.sha256(raw).hexdigest() + ".json")
+            replace(backup, raw)
+        for key in ("identity", "vehicle", "anchor", "last_capture", "pending", "revision", "association_version"):
+            self.state.pop(key, None)
+        self.save()
+
+    def detach(self):
+        if self.cfg.get("vehicle"):
+            self.api("vehicles/unbind", {})
+            self.cfg.pop("vehicle")
+            write_config(self.home, self.cfg)
+        self.active = self.cached = self.last_file_hash = None
+
+    def register(self, raw, identity):
+        if identity not in candidates(raw):
+            raise ValueError("The registered truck is absent from this save.")
         target = saved_target(raw, identity, self.level)
         reply = self.api("vehicles/register", {k:target[k] for k in ("identity","map","anchor")})
         vehicle = reply["vehicle"]
@@ -212,7 +223,7 @@ class Connection:
                 or not re.fullmatch(r"[0-9a-f]{64}", session["udp_key"])):
             raise ValueError("Restarted server has a different map or invalid session.")
         self.cfg.update(session=session["session"], udp_key=session["udp_key"])
-        if self.state.get("vehicle"):
+        if self.active and self.state.get("vehicle"):
             registered = self.api("vehicles/register", {"identity":self.state["identity"], "map":self.level,
                                                         "anchor":self.state["anchor"]})
             if registered["vehicle"] != self.state["vehicle"]:
@@ -244,26 +255,18 @@ class Connection:
         self.save()
 
     def enter(self):
+        if self.state.get("association_version") != 1:
+            self.archive_binding()
+            return
         raw = self.stable_bytes()
         if raw is None:
-            if self.state.get("vehicle"):
-                raise ValueError("The registered map or vehicle save is unavailable for safe restore.")
-            return
-        local = self.register(raw)
-        if not local:
-            return
+            raise ValueError("The registered map or vehicle save is unavailable for safe restore.")
+        local = self.register(raw, self.state["identity"])
         if self.state.get("pending"):
             self.publish(self.state["pending"]["target"])
         server = self.cached
-        if self.state.get("running") and self.state.get("last_capture") and not same_pose(local, self.state["last_capture"]):
-            if self.state.get("revision") != server["revision"]:
-                raise ValueError("Offline progress and server checkpoint both changed. Both copies were preserved.")
-            self.publish(local)
-            server = self.cached
         target = server.get("checkpoint")
-        if not target:
-            self.publish(local)
-        elif not same_pose(local, target):
+        if target and not same_pose(local, target):
             if any(target[k] != local[k] for k in ("identity","map","anchor")):
                 raise ValueError("Server pose refers to another truck or anchor.")
             updated, _ = translate(raw, local["identity"], local["anchor"], target["position"], target["orientation"])
@@ -281,22 +284,64 @@ class Connection:
                 raise ValueError("Independent restored pose check failed; original file is retained in backups.")
             print(f"Restored verified vehicle checkpoint at revision {server['revision']}.")
         self.state.update(last_capture=self.cached["checkpoint"], revision=self.cached["revision"], running=False)
+        self.detach()
         self.save()
 
     def capture(self):
-        campaign_hash = self.verify_campaign()
+        try:
+            campaign_hash = self.verify_campaign()
+        except (OSError, KeyError, ValueError):
+            self.proof = None
+            self.detach()
+            raise
         raw = self.stable_bytes()
         if raw is None:
+            self.proof = None
+            self.detach()
             return
+        if self.state.get("campaign_hash") != campaign_hash:
+            self.state["campaign_hash"] = campaign_hash
+            self.save()
+        try:
+            receipt = json.loads((self.home/"native-state.json").read_bytes())
+        except (FileNotFoundError, ValueError):
+            receipt = None
+        if not valid_receipt(receipt, self.cfg, self.level, self.started_ns//1000000, time.time_ns()//1000000):
+            self.proof = None
+            self.detach()
+            return
+        generation = (receipt["game_pid"], receipt["binding"])
+        if self.active and self.active[:2] != generation:
+            self.detach()
+        if (self.snapshot_ns <= self.started_ns or
+                abs(receipt["captured_at_ms"] - self.snapshot_ns//1000000) > 10000):
+            return
+        identity = associated_identity(raw, receipt)
+        if not identity or (self.args.truck and self.args.truck != identity):
+            self.proof = None
+            self.detach()
+            return
+        key = (*generation, identity)
+        stamp = receipt["captured_at_ms"]
         digest = hashlib.sha256(raw).digest()
-        if digest == self.last_file_hash and not self.state.get("pending"):
-            if self.state.get("campaign_hash") != campaign_hash:
-                self.state["campaign_hash"] = campaign_hash
-                self.save()
+        if self.active != key:
+            self.detach()
+            proof_key = (key, digest)
+            if not self.proof or self.proof[0] != proof_key or stamp - self.proof[1] > 10000:
+                self.proof = (proof_key, stamp)
+                return
+            if stamp - self.proof[1] < 500:
+                return
+            if self.state.get("identity") != identity:
+                self.archive_binding()
+            self.register(raw, identity)
+            self.state["association_version"] = 1
+            self.save()
+            self.active = key
+            print(f"Verified parked CK1500 {identity} from this slot's save and live chassis.", flush=True)
+        if digest == self.last_file_hash and not self.state.get("pending") and self.cached.get("checkpoint"):
             return
-        target = (saved_target(raw, self.state["identity"], self.level) if self.cached else self.register(raw))
-        if not target:
-            return
+        target = saved_target(raw, identity, self.level)
         if self.state.get("pending"):
             # Read again after a lost reply; the previous CAS may already have committed.
             self.cached = self.api("vehicles/checkpoint")
@@ -346,6 +391,7 @@ def connect(args, home):
                   f"In SnowRunner choose Load Game, slot {conn.slot}.", flush=True)
             if args.prepare_only:
                 return
+            conn.started_ns = time.time_ns()
             conn.state["running"] = True
             conn.save()
             os.startfile("steam://rungameid/1465360")
@@ -354,7 +400,7 @@ def connect(args, home):
                 if time.monotonic() > deadline:
                     raise ValueError("Steam did not launch SnowRunner in two minutes.")
                 time.sleep(1)
-            print("Leave this window open. New saved vehicle poses upload automatically.", flush=True)
+            print("Leave this window open. Park the pickup in the designated slot and wait for an autosave to verify its identity.", flush=True)
             prior_error = None
             next_probe = 0
             boot = session["boot_id"]

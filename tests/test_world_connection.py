@@ -1,6 +1,8 @@
 import hashlib
 import json
 from pathlib import Path
+import os
+import time
 import struct
 import sys
 import tempfile
@@ -13,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/"client/poc"), str(ROOT/"client"), str(ROOT/"tools")]
 from world_connection import Connection, saved_target, same_pose
 from parked_truck import candidates
+from association import associated_identity
 
 
 def map_bytes(x, turn=False, uid=1):
@@ -61,11 +64,74 @@ class WorldConnectionTest(unittest.TestCase):
         conn.enter()
         return conn
 
+    def witness(self, conn, raw=None, **overrides):
+        raw = raw or self.base
+        conn.map_file.write_bytes(raw)
+        now = time.time_ns()
+        os.utime(conn.map_file, ns=(now,now))
+        conn.started_ns = now - 2_000_000_000
+        identity, = candidates(raw)
+        target = saved_target(raw, identity, self.level)
+        receipt = dict(position_m=target["position"], orientation=target["orientation"],
+                       observation_id=conn.cfg["observation_id"], game_pid=7, binding=1,
+                       player="guest", world="world", level=self.level, authenticated=True)
+        for delay in (1000,100):
+            receipt["captured_at_ms"] = now//1_000_000-delay
+            (self.home/"native-state.json").write_text(json.dumps(dict(receipt, **overrides)))
+            conn.capture()
+
+    def test_legacy_unproven_binding_is_archived_without_touching_checkpoint(self):
+        conn = self.connect()
+        identity, = candidates(self.base)
+        conn.state.update(identity=identity, vehicle=self.vehicle, pending={"target":"legacy"}, revision=12)
+        conn.save()
+        conn = self.connect()
+        self.assertNotIn("vehicle", conn.state)
+        self.assertNotIn("pending", conn.state)
+        self.assertEqual(self.revision, 0)
+        self.assertEqual(conn.map_file.read_bytes(), self.base)
+        self.assertEqual(len(list((self.home/"backups").glob("binding-*.json"))), 1)
+        self.witness(conn, position_m=[650,20,100])
+        self.assertNotIn("identity",conn.state)
+        self.assertEqual(self.revision, 0)
+
+    def test_nearby_competing_bodies_and_single_stale_frame_do_not_match(self):
+        receipt = dict(position_m=[100,20,100], orientation=[1,0,0,0,1,0,0,0,1])
+        def joined(second):
+            body = zlib.decompress(self.base[4:]) + bytes(4100) + zlib.decompress(second[4:])
+            return struct.pack("<I",len(body)) + zlib.compress(body) + b"test"
+        self.assertIsNone(associated_identity(joined(map_bytes(102, uid=2)),receipt))
+        identity, = candidates(self.base)
+        self.assertEqual(associated_identity(joined(map_bytes(650, uid=2)),receipt),identity)
+        self.assertIsNone(associated_identity(self.base, dict(receipt,position_m=[105,20,100])))
+
+    def test_duplicate_receipt_and_unwitnessed_map_do_not_register(self):
+        conn = self.connect()
+        now = time.time_ns()//1000000
+        self.witness(conn,captured_at_ms=now)
+        self.assertEqual(self.revision, 0)
+        conn.started_ns = time.time_ns()+1_000_000_000
+        conn.capture()
+        self.assertIsNone(conn.active)
+
+    def test_fresh_scoped_native_body_match_required(self):
+        conn = self.connect()
+        for bad in [dict(world="other"),dict(binding=0),dict(observation_id="old"),
+                    dict(captured_at_ms=0),dict(orientation=[-1,0,0,0,1,0,0,0,1])]:
+            self.witness(conn, **bad)
+            self.assertEqual(self.revision, 0)
+        self.witness(conn)
+        self.assertEqual(self.revision, 1)
+        self.witness(conn, self.moved, position_m=[100,20,100], binding=2)
+        self.assertEqual(self.revision, 1)
+        self.assertIsNone(conn.active)
+
     def test_capture_reconnect_restores_position_and_orientation_with_backup(self):
         conn = self.connect()
+        self.assertEqual(self.revision, 0)
+        self.witness(conn)
         self.assertEqual(self.revision, 1)
-        conn.map_file.write_bytes(self.moved)
-        conn.capture()
+        self.witness(conn,self.moved)
         self.assertEqual(self.revision, 2)
         self.assertEqual(self.checkpoint["orientation"], [0,0,1,0,1,0,-1,0,0])
         conn.capture()
@@ -80,6 +146,7 @@ class WorldConnectionTest(unittest.TestCase):
 
     def test_unwitnessed_campaign_and_foreign_vehicle_are_never_restored(self):
         conn = self.connect()
+        self.witness(conn)
         original = conn.campaign.read_bytes()
         conn.campaign.write_bytes(original + b"\0")
         with self.assertRaisesRegex(ValueError, "outside a witnessed session"):
@@ -93,6 +160,7 @@ class WorldConnectionTest(unittest.TestCase):
 
     def test_lost_reply_and_conflicting_pending_update(self):
         conn = self.connect()
+        self.witness(conn)
         identity, = candidates(self.base)
         moved = saved_target(self.moved, identity, self.level)
         conn.state["pending"] = {"target":moved,"expected_revision":self.revision}

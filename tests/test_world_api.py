@@ -78,6 +78,9 @@ class WorldAPITest(unittest.TestCase):
         captured = self.request("/vehicles/checkpoint",put,**with_vehicle)
         self.assertEqual(captured["revision"],1)
         self.assertEqual(self.request("/vehicles/checkpoint",put,**with_vehicle), captured)
+        self.request("/vehicles/unbind",{},session=session)
+        self.request("/vehicles/checkpoint",status=409,**with_vehicle)
+        self.assertEqual(self.request("/vehicles/register",self.native,session=session),captured)
         stale = dict(put,target=dict(self.target,position=[4,5,6]))
         self.request("/vehicles/checkpoint",stale,status=409,**with_vehicle)
         self.request("/vehicles/checkpoint",dict(put,expected_revision=1,target=dict(self.target,anchor="42")),

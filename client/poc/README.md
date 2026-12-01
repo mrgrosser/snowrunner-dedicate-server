@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server Windows client 0.2.0
+# SnowRunner Dedicated Server Windows client 0.2.1
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
@@ -10,7 +10,7 @@ Extract the complete ZIP into a folder you control. Double-click **SnowRunnerCli
 
 **Connect.cmd** lists accessible worlds with their map and revision. Choose a world and leave the window open while you play. The manager selects or prepares a dedicated local campaign and launches SnowRunner through Steam. In the game, choose **Load Game** and the **slot number printed by Connect**. The retail game still requires this in-game selection. No conventional co-op invitation is involved.
 
-On Black River, a unique saved CK1500 can register immediately. If none exists yet, park one outside, let the game save, then exit normally; the manager checks the final save. If multiple saved CK1500s are available, Connect lists their identifiers and accepts `--truck <identity>`. Multiple Steam accounts require `--remote <Steam-account/1465360/remote>`. New worlds use an empty slot 2–4. Filling a slot or switching servers never grants permission to overwrite existing campaigns.
+On Black River, park the pickup outside in the designated slot and wait for a game autosave. Connect compares two recent native chassis readings with the saved body position and orientation. It registers a vehicle when exactly one saved body matches. If two pickups are adjacent, park farther apart and wait for another save. The optional `--truck <identity>` restricts which verified pickup can register. Upgrading from 0.2.0 archives the old local registration and requires a fresh match before a checkpoint can be restored. Multiple Steam accounts require `--remote <Steam-account/1465360/remote>`. New worlds use an empty slot 2–4. Filling a slot or switching servers never grants permission to overwrite existing campaigns.
 
 The manager reads stable native map saves during play and at normal exit. For a registered CK1500 it uploads changed position and full orientation with the expected checkpoint revision. On the next connection it retrieves the latest checkpoint before launch, backs up the closed map and verifies the restored transform. Persistence follows the game's autosaves; an unsaved final movement can be lost in a crash. Live UDP pose updates and peer receipts continue between autosaves. Launching the game without the open manager does not supervise checkpoints.
 
