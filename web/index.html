@@ -18,6 +18,10 @@
     </section>
     <section><h2>Live sessions</h2><p>Authenticated telemetry and checkpoints are supported. Live in-game vehicle replication is experimental.</p>
       <div class="scroll"><table><thead><tr><th>Player</th><th>Connection</th><th>Heartbeat</th><th>Client</th><th>Map / vehicle</th><th>Position / heading</th><th>Telemetry</th></tr></thead><tbody id="sessions"></tbody></table></div></section>
+    <section><h2>Protocol diagnostics</h2>
+      <div class="scroll"><table><thead><tr><th>Player</th><th>Session</th><th>Last packet</th><th>Protocol</th><th>Accepted packets</th><th>Heartbeat / pose / metadata</th></tr></thead><tbody id="packets"></tbody></table></div>
+      <h3>Checkpoint activity</h3><div id="checkpoints"></div>
+    </section>
     <p id="message" role="status" aria-live="polite"></p>
     <div class="columns">
       <section><h2>Worlds</h2><div id="worlds"></div>
@@ -28,7 +32,8 @@
       </section>
       <section><h2>Access management</h2><div id="roster"></div>
         <form data-action="players/enroll"><h3>Enroll player</h3><label>Player ID<input name="player" required pattern="[a-z0-9_-]{1,32}"></label><button>Enroll player</button></form>
-        <article id="receipt" hidden><h3>Enrollment credential</h3><p>Copy the credential into the client setup before dismissing it.</p><pre id="credential"></pre>
+        <article id="receipt" hidden><h3>Enrollment credential</h3><p>Save the enrollment file for the client installer before dismissing it. The file contains the player's private key.</p><pre id="credential"></pre>
+          <button type="button" id="save-enrollment">Save enrollment.json</button>
           <button type="button" id="hide-key">Dismiss credential</button></article>
         <h3>Client setup</h3>
         <p><a href="/api/client.zip" id="client-download" download="SnowRunnerClient.zip" hidden>Download Windows client</a>
@@ -37,7 +42,7 @@
         <form data-action="backups"><h3>Database backup</h3><p>Create a consistent SQLite snapshot in the server backup directory.</p><button>Create backup</button></form>
       </section>
     </div>
-    <section><h2>Recent server events</h2><div id="events"></div></section>
+    <section><div class="title"><h2>Recent server events</h2><a href="/api/events.json" download="server-events.json">Export events</a></div><div id="events"></div></section>
   </main>
 </body>
 </html>

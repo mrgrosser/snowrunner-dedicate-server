@@ -63,7 +63,7 @@ function render(s) {
     const pos = Array.isArray(p.position_mm) ? p.position_mm.map(x => (x/1000).toFixed(2)).join(", ") + " m" : "Unreported";
     const angle = p.heading_centideg == null ? "—" : (p.heading_centideg/100).toFixed(2) + "°";
     for (const cell of [p.player, (p.authenticated ? "Authenticated" : "Unverified") + "\n" + duration(p.duration_seconds),
-      stamp(p.last_heartbeat), value(p.client_version), value(p.level) + "\n" + value(p.vehicle_model),
+      stamp(p.last_heartbeat), value(p.client_version) + "\nSteam build " + value(p.steam_build), value(p.level) + "\n" + value(p.vehicle_model),
       pos + "\n" + angle, stamp(p.last_telemetry)]) row.append(element("td", cell));
     rows.append(row);
   }
@@ -71,6 +71,29 @@ function render(s) {
     const row = document.createElement("tr"), cell = element("td","No connected players.");
     cell.colSpan = 7; row.append(cell); rows.append(row);
   }
+  const packets = byId("packets"); packets.replaceChildren();
+  for (const [label, group] of [["Connected",sessions],["Previous session",s.previous_sessions || []]]) {
+    for (const session of group) {
+      const row = document.createElement("tr"), counts = session.packet_counts || {};
+      for (const cell of [session.player,label,stamp(session.last_packet_at),value(session.last_protocol),
+        value(session.accepted_packets),[counts.SRW1 || 0,counts.SRP1 || 0,counts.SRM1 || 0].join(" / ")]) {
+        row.append(element("td",cell));
+      }
+      packets.append(row);
+    }
+  }
+  if (!packets.children.length) {
+    const row = document.createElement("tr"), cell = element("td","No packet history for this world.");
+    cell.colSpan = 6; row.append(cell); packets.append(row);
+  }
+  const checkpoints = byId("checkpoints"); checkpoints.replaceChildren();
+  for (const entry of s.checkpoint_activity || []) {
+    const row = element("div",""); row.className = "line";
+    row.append(element("span",entry.player + " · " + entry.response_count + " successful responses"),
+      element("span",entry.method + " " + entry.endpoint),element("time",stamp(entry.last_response_at)));
+    checkpoints.append(row);
+  }
+  if (!checkpoints.children.length) checkpoints.textContent = "No checkpoint activity for this world.";
   listing = s.worlds || [];
   const worlds = byId("worlds"); worlds.replaceChildren();
   for (const w of listing) {
@@ -122,6 +145,16 @@ for (const form of document.querySelectorAll("form[data-action]")) {
 }
 settingsForm.elements.world.addEventListener("change",setWorldFields);
 byId("hide-key").addEventListener("click",() => { byId("credential").textContent = ""; byId("receipt").hidden = true; });
+byId("save-enrollment").addEventListener("click",() => {
+  const text = byId("credential").textContent;
+  if (!text) return;
+  const url = URL.createObjectURL(new Blob([text + "\n"], {type:"application/json"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "enrollment.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 byId("refresh").addEventListener("click",refresh);
 refresh();
 setInterval(refresh,5000);

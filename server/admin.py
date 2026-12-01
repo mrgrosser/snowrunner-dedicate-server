@@ -37,6 +37,14 @@ ROUTES = {
     "/api/settings": ("settings", {"world", "map", "hour"}),
     "/api/backups": ("backup", set()),
 }
+EVENT_TYPES = {"server_ready", "server_stopped", "session_authenticated", "session_expired",
+               "authentication_or_packet_rejected", *(action for action, _ in ROUTES.values())}
+
+
+def public_events(snapshot):
+    return [{"timestamp": event["timestamp"], "event": event["event"]}
+            for event in snapshot.get("recent_events", [])[:100]
+            if event.get("event") in EVENT_TYPES and type(event.get("timestamp")) in (int, float)]
 
 
 def backup_database(database, directory):
@@ -178,6 +186,8 @@ def make_server(bind, port, world, db_path, token_file, metrics, *, cert_file, k
                 self.send_body(200, (WEB / filename).read_bytes(), kind)
             elif self.path == "/api/host.pem":
                 self.send_body(200, Path(cert_file).read_bytes(), "application/x-pem-file")
+            elif self.path == "/api/events.json":
+                self.send_body(200, {"events": public_events(metrics())})
             elif self.path == "/api/client.zip":
                 try:
                     archive = open_archive()
@@ -203,10 +213,7 @@ def make_server(bind, port, world, db_path, token_file, metrics, *, cert_file, k
                         snapshot["client_archive_available"] = False
                     # Only structured event names and timestamps belong in the admin log.
                     # Runtime diagnostics may also carry peer addresses or other transport detail.
-                    snapshot["recent_events"] = [
-                        {key: event[key] for key in ("event", "timestamp") if key in event}
-                        for event in snapshot.get("recent_events", [])[-100:]
-                    ]
+                    snapshot["recent_events"] = public_events(snapshot)
                     with closing(sqlite3.connect(db_path, timeout=5)) as db:
                         snapshot["worlds"] = worlds(db)
                     snapshot["world"] = world() if callable(world) else world
@@ -274,6 +281,8 @@ def make_server(bind, port, world, db_path, token_file, metrics, *, cert_file, k
             self.send_body(200, result or {"ok": True})
 
     class Server(ThreadingHTTPServer):
+        daemon_threads = False
+
         def get_request(self):
             sock, peer = super().get_request()
             sock.settimeout(10)

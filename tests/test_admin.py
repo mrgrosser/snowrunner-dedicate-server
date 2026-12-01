@@ -32,7 +32,9 @@ class AdminTest(unittest.TestCase):
         self.active = "base"
         init_certificate(self.root, "127.0.0.1")
         server = make_server("127.0.0.1", 0, lambda: self.active, self.db, token_file,
-                             lambda: {"version": "test", "recent_events": [{"event": "start", "token": "secret"}]},
+                             lambda: {"version": "test", "recent_events": [
+                                 {"event": "server_ready", "timestamp": 1, "token": "secret"},
+                                 {"event": "untrusted user-controlled event", "timestamp": 2}]},
                              cert_file=self.root / "host.pem", key_file=self.root / "tls.key",
                              settings={"enroll_player": self.enroll, "list_players": lambda: sorted(self.roster),
                                        "select_world": lambda name: setattr(self, "active", name),
@@ -66,7 +68,7 @@ class AdminTest(unittest.TestCase):
 
     def test_dashboard_authentication_certificate_and_origin(self):
         self.assertEqual(self.request("/healthz", token=False), (200, {"status": "ok"}))
-        for path in ("/", "/admin.js", "/api/status", "/api/host.pem", "/api/client.zip"):
+        for path in ("/", "/admin.js", "/api/status", "/api/host.pem", "/api/client.zip", "/api/events.json"):
             self.assertEqual(self.request(path, token=False)[0], 401)
         basic = base64.b64encode(("admin:" + self.token).encode()).decode()
         self.assertIn(b"Server overview", self.request("/", extra={"Authorization": "Basic " + basic})[1])
@@ -74,7 +76,9 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.request("/api/backups", {}, extra={"Origin": "https://unrelated.invalid"})[0], 403)
         self.assertEqual(self.request("/api/backups", {}, extra={"Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.request("/api/players/enroll", {"player": "../bad"})[0], 400)
-        self.assertEqual(self.request("/api/status")[1]["recent_events"], [{"event": "start"}])
+        clean = [{"event": "server_ready", "timestamp": 1}]
+        self.assertEqual(self.request("/api/status")[1]["recent_events"], clean)
+        self.assertEqual(self.request("/api/events.json")[1], {"events": clean})
 
     def test_client_archive_is_protected_and_path_fixed(self):
         self.assertFalse(self.request("/api/status")[1]["client_archive_available"])
