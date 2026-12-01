@@ -2,6 +2,7 @@
 import configparser
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -32,16 +33,12 @@ def ident(value):
 def new_secret(path, contents):
     # Publish a complete file without replacing a credential from another startup.
     temporary = path.with_name("." + secrets.token_hex(16) + ".tmp")
-    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
-        try:
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out:
             out.write(contents.encode("ascii"))
             out.flush()
             os.fsync(out.fileno())
-        except BaseException:
-            out.close()
-            temporary.unlink()
-            raise
-    try:
         os.link(temporary, path)
     finally:
         temporary.unlink()
@@ -121,6 +118,13 @@ class Runtime:
             self.db.execute("""CREATE TABLE IF NOT EXISTS vehicle_telemetry
                 (world TEXT, player TEXT, level TEXT, x INTEGER, y INTEGER, z INTEGER, heading INTEGER,
                 stamp REAL, PRIMARY KEY(world,player))""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS session_diagnostics
+                (world TEXT, player TEXT, enrollment TEXT NOT NULL, summary TEXT NOT NULL,
+                 PRIMARY KEY(world,player))""")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS checkpoint_activity
+                (world TEXT, player TEXT, enrollment TEXT NOT NULL, response_count INTEGER NOT NULL,
+                 last_response_at REAL NOT NULL, method TEXT NOT NULL, endpoint TEXT NOT NULL,
+                 PRIMARY KEY(world,player))""")
             self.db.execute("INSERT OR IGNORE INTO runtime_settings VALUES ('selected_world',?)", (cfg.world,))
         self.world = self.db.execute("SELECT value FROM runtime_settings WHERE name='selected_world'").fetchone()[0]
         if "error" in self.read_world():
@@ -153,7 +157,7 @@ class Runtime:
         ident(player)
         with self.lock:
             if player in self.keys:
-                raise ValueError("Player already enrolled")
+                raise FileExistsError("Player already enrolled")
             key = secrets.token_hex(32)
             path = self.cfg.config / (player + ".ini")
             new_secret(path, f"[world]\nplayer={player}\nkey={key}\n")
@@ -216,7 +220,7 @@ class Runtime:
             self.expire(now)
             fields = data.split()
             player = fields[1].decode("ascii", "replace") if len(fields) > 1 else ""
-            heartbeat = data.startswith(b"SRW1 ")
+            heartbeat = data.startswith((b"SRW1 ", b"SRW2 "))
             if (player in self.blocked or (not heartbeat and
                     (player not in self.sessions or len(fields) < 5 or
                      fields[4] != self.sessions[player]["level"].encode("ascii")))):
@@ -230,10 +234,16 @@ class Runtime:
             if player not in self.sessions:
                 self.sessions[player] = dict(player=player, authenticated=True, connected_at=now,
                     last_heartbeat=now, level=level, client_version=None, vehicle_model=None,
-                    steam_build=None, position_mm=None, heading_centideg=None, last_telemetry=None)
+                    steam_build=None, position_mm=None, heading_centideg=None, last_telemetry=None,
+                    accepted_packets=0, packet_counts={}, last_packet_at=None, last_protocol=None)
                 self.event("session_authenticated")
             session = self.sessions[player]
-            if fields[0] == b"SRW1":
+            protocol = fields[0].decode("ascii")
+            session["accepted_packets"] += 1
+            counts = session["packet_counts"]
+            counts[protocol] = counts.get(protocol, 0) + 1
+            session.update(last_protocol=protocol, last_packet_at=now)
+            if heartbeat:
                 session["last_heartbeat"] = now
                 if level != session["level"]:
                     session.update(level=level, position_mm=None, heading_centideg=None,
@@ -246,10 +256,28 @@ class Runtime:
             elif fields[5] == b"put" and fields[0] == b"SRP1":
                 x, y, z, heading = map(int, fields[6:10])
                 session.update(position_mm=[x, y, z], heading_centideg=heading, last_telemetry=now)
-                with self.db:
+            with self.db:
+                if fields[0] == b"SRP1" and fields[5] == b"put":
                     self.db.execute("INSERT OR REPLACE INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",
                                     (self.world, player, level, x, y, z, heading, now))
+                self.db.execute("INSERT OR REPLACE INTO session_diagnostics VALUES (?,?,?,?)",
+                                (self.world, player, self.enrollment(player), json.dumps(session)))
             return reply
+
+    def enrollment(self, player):
+        key = self.keys.get(player)
+        return hashlib.sha256(key).hexdigest() if key is not None else None
+
+    def checkpoint_sent(self, world, player, key, method, endpoint):
+        with self.lock, self.db:
+            if self.keys.get(player) != key:
+                return
+            self.db.execute("""INSERT INTO checkpoint_activity VALUES (?,?,?,1,?,?,?)
+                ON CONFLICT(world,player) DO UPDATE SET
+                response_count=CASE WHEN enrollment=excluded.enrollment THEN response_count+1 ELSE 1 END,
+                enrollment=excluded.enrollment,last_response_at=excluded.last_response_at,
+                method=excluded.method,endpoint=excluded.endpoint""",
+                (world, player, self.enrollment(player), time.time(), method, endpoint))
 
     def last_pose(self, world, player):
         with self.lock:
@@ -264,11 +292,22 @@ class Runtime:
             self.expire(now)
             record = self.read_world()
             recent = self.db.execute("SELECT stamp,event FROM runtime_events ORDER BY id DESC LIMIT 100").fetchall()
+            previous = []
+            for player, owner, summary in self.db.execute(
+                    "SELECT player,enrollment,summary FROM session_diagnostics WHERE world=?", (self.world,)):
+                if player not in self.sessions and self.enrollment(player) == owner:
+                    previous.append(json.loads(summary))
+            activity = [dict(player=p, response_count=count, last_response_at=stamp, method=verb, endpoint=path)
+                        for p, owner, count, stamp, verb, path in self.db.execute(
+                            "SELECT player,enrollment,response_count,last_response_at,method,endpoint "
+                            "FROM checkpoint_activity WHERE world=?", (self.world,)) if self.enrollment(p) == owner]
             return dict(status="running", version=VERSION, git_revision=self.cfg.revision, world=self.world,
                         world_revision=record["revision"], active_map=record["state"]["active_map"],
                         uptime_seconds=int(time.monotonic()-self.started), connection_errors=self.errors,
                         recent_events=[dict(timestamp=t, event=e) for t, e in recent],
-                        connected_players=[dict(s, duration_seconds=int(now-s["connected_at"])) for s in self.sessions.values()])
+                        previous_sessions=previous, checkpoint_activity=activity,
+                        connected_players=[dict(s, packet_counts=dict(s["packet_counts"]),
+                            duration_seconds=int(now-s["connected_at"])) for s in self.sessions.values()])
 
 
 def serve(runtime, stop, bind="0.0.0.0"):
@@ -279,7 +318,8 @@ def serve(runtime, stop, bind="0.0.0.0"):
         sock.bind((bind, cfg.udp))
         sock.settimeout(0.5)
         http = stack.enter_context(checkpoint.make_checkpoint_server(bind, cfg.https, cfg.data, current,
-            runtime.credential, cfg.config, last_pose=runtime.last_pose, auth_error=runtime.rejected))
+            runtime.credential, cfg.config, last_pose=runtime.last_pose, auth_error=runtime.rejected,
+            response_sent=runtime.checkpoint_sent))
         ui = stack.enter_context(admin.make_server(bind, cfg.admin_port, current, runtime.db_path, cfg.token,
             runtime.metrics, cert_file=cfg.config / "host.pem", key_file=cfg.config / "tls.key",
             backup_dir=cfg.data / "backups", disconnect=runtime.disconnect, settings={

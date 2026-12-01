@@ -78,7 +78,7 @@ class WorldEndpoint:
             return signed(key, b"SRM1 " + match[3] + b" ok")
         if packet.startswith(b"SRP1 "):
             return self.motion(packet, now)
-        match = re.fullmatch(rb"SRW1 ([a-z0-9_-]{1,32}) (\d{10}) ([0-9a-f]{32}) ([a-zA-Z0-9_-]{1,128}) (-?\d{1,4}) (\d{1,12}) ([0-9a-f]{64})", packet)
+        match = re.fullmatch(rb"SRW[12] ([a-z0-9_-]{1,32}) (\d{10}) ([0-9a-f]{32}) ([a-zA-Z0-9_-]{1,128}) (-?\d{1,4}) (\d{1,12}) ([0-9a-f]{64})", packet)
         if not match:
             return
         player = match[1].decode()
@@ -97,7 +97,10 @@ class WorldEndpoint:
         if self.report and self.last_report.get(player) != report:
             self.last_report[player] = report
             print(f"{player} map={level} observed_clock_minutes={int(match[5])} applied_revision={report[1]} server_revision={report[2]}", flush=True)
-        reply = f"SRW1 {match[3].decode()} {self.world} {state['active_map']} {record['revision']} {state['clock_hour']}"
+        protocol = packet[:4].decode()
+        reply = f"{protocol} {match[3].decode()} {self.world} {state['active_map']} {record['revision']} {state['clock_hour']}"
+        if protocol == "SRW2":
+            reply += f" {int(now * 1000)}"
         return signed(key, reply.encode())
 
     def replay(self, player, nonce, now, expiry):

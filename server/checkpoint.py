@@ -113,7 +113,7 @@ def manifest(directory, world):
 
 
 def make_checkpoint_server(host, port, directory, active_world, credential, cert_dir, *, last_pose=None,
-                           auth_error=None):
+                           auth_error=None, response_sent=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert_dir / "host.pem", cert_dir / "tls.key")
 
@@ -128,19 +128,23 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                     auth_error()
                 self.send_error(403)
                 return False
+            self.authorized_key = key
             return True
 
         def reply(self, data):
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Server-Time-Ms", str(time.time_ns() // 1_000_000))
             self.end_headers()
             self.wfile.write(data)
+            if response_sent:
+                response_sent(self.world, self.headers["X-Player"], self.authorized_key, self.command, self.path)
 
         def do_GET(self):
             if not self.authorized():
                 return
-            world = active_world()
+            self.world = world = active_world()
             if self.path == "/checkpoint":
                 self.reply(manifest(directory, world))
             elif self.path == "/vehicle-checkpoint" and last_pose is not None:
@@ -180,7 +184,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
         def do_POST(self):
             if not self.authorized():
                 return
-            world = active_world()
+            self.world = world = active_world()
             if self.path not in ("/discovery", "/parking", "/pose"):
                 self.send_error(404)
                 return

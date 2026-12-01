@@ -32,9 +32,22 @@ class RuntimeTest(unittest.TestCase):
 
     def message(self, kind, *args, now=None):
         now = time.time() if now is None else now
-        stamp = int(now if kind == "SRW1" else now * 1000)
+        stamp = int(now if kind in ("SRW1","SRW2") else now * 1000)
         body = " ".join(map(str, (kind, "guest", stamp, secrets.token_hex(16), self.level, *args)))
         return signed(self.key, body.encode())
+
+    def test_authenticated_clock_sample_corrects_skew_without_relaxing_pose_freshness(self):
+        server_now = time.time()
+        client_now = server_now - 3.8
+        request = self.message("SRW2", -1, 0, now=client_now)
+        reply = self.runtime.packet(request, server_now)
+        body, signature = reply.rsplit(b" ", 1)
+        self.assertEqual(reply, signed(self.key, body))
+        proto, nonce, world, map_id, revision, hour, server_ms = body.split()
+        self.assertEqual((proto, nonce, world), (b"SRW2", request.split()[3], b"first"))
+        self.assertIsNone(self.runtime.packet(self.message("SRP1", "put", 1, 2, 3, 4, now=client_now), server_now))
+        self.assertTrue(self.runtime.packet(self.message("SRP1", "put", 1, 2, 3, 4, now=int(server_ms)/1000), server_now))
+        self.assertEqual(self.runtime.last_pose("first", "guest")["position_mm"], [1, 2, 3])
 
     def test_lease_auth_and_metadata(self):
         now = time.time()
@@ -47,14 +60,21 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(session["client_version"], "0.1.0")
         self.assertIsNone(session["vehicle_model"])
         self.assertEqual(session["steam_build"], "123456")
+        self.assertEqual(session["accepted_packets"], 2)
+        self.assertEqual(session["packet_counts"], {"SRW1":1, "SRM1":1})
+        self.assertEqual((session["last_packet_at"], session["last_protocol"]), (now, "SRM1"))
         self.runtime.expire(now + LEASE_SECONDS)
         self.assertEqual(self.runtime.metrics()["connected_players"], [])
+        self.assertEqual(self.runtime.metrics()["previous_sessions"][0]["accepted_packets"], 2)
         self.runtime.disconnect("guest")
         self.assertIsNone(self.runtime.packet(self.message("SRW1", -1, 0, now=now), now))
         later = now + LEASE_SECONDS + 1
         self.assertTrue(self.runtime.packet(self.message("SRW1", -1, 0, now=later), later))
         self.runtime.revoke("guest")
         self.assertIsNone(self.runtime.packet(self.message("SRW1", -1, 0, now=later), later))
+        self.assertEqual(self.runtime.metrics()["previous_sessions"], [])
+        self.runtime.enroll("guest")
+        self.assertEqual(self.runtime.metrics()["previous_sessions"], [])
 
     def test_real_udp_https_and_restart(self):
         # Pick three unused loopback ports while the sockets are all reserved.
@@ -77,6 +97,8 @@ class RuntimeTest(unittest.TestCase):
                 conn.request("GET" if payload is None else "POST", path, headers=headers,
                              body=json.dumps(payload) if payload else None)
                 response = conn.getresponse()
+                if port == self.cfg.https and response.status == 200:
+                    self.assertLess(abs(time.time()*1000 - int(response.getheader("X-Server-Time-Ms"))), 2000)
                 return response.status, response.read()
 
         try:
@@ -129,5 +151,17 @@ class RuntimeTest(unittest.TestCase):
         self.runtime = Runtime(self.cfg)
         self.assertEqual(self.runtime.world, "second")
         self.assertEqual(self.runtime.metrics()["connected_players"], [])
+        self.assertEqual(self.runtime.metrics()["previous_sessions"], [])
+        self.runtime.select("first")
+        stats = self.runtime.metrics()
+        self.assertEqual({p["player"] for p in stats["previous_sessions"]}, {"guest","observer"})
+        activity, = stats["checkpoint_activity"]
+        self.assertEqual((activity["player"], activity["method"], activity["endpoint"], activity["response_count"]),
+                         ("guest", "GET", "/vehicle-checkpoint", 1))
+        self.assertGreater(activity["last_response_at"], 0)
+        self.runtime.revoke("guest")
+        self.runtime.enroll("guest")
+        self.assertEqual(self.runtime.metrics()["checkpoint_activity"], [])
+        self.assertEqual([p["player"] for p in self.runtime.metrics()["previous_sessions"]], ["observer"])
         self.assertEqual(self.runtime.last_pose("first", "guest")["position_mm"], [1000, 2000, -3000])
-        self.assertEqual(self.runtime.credential("guest"), self.key)
+        self.assertNotEqual(self.runtime.credential("guest"), self.key)
