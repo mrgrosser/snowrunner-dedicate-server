@@ -11,7 +11,7 @@ internal static class Foreground
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
 
-    public static bool IsRetailGame(string windowId)
+    public static bool Matches(string windowId, bool steam)
     {
         long id;
         var hwnd = GetForegroundWindow();
@@ -19,8 +19,9 @@ internal static class Foreground
             || hwnd == IntPtr.Zero || hwnd.ToInt64() != id) return false;
 
         var title = new StringBuilder(256);
-        if (GetWindowText(hwnd, title, title.Capacity) == 0
-            || !title.ToString().StartsWith("SnowRunner ::", StringComparison.Ordinal)) return false;
+        if (GetWindowText(hwnd, title, title.Capacity) == 0) return false;
+        string name = title.ToString();
+        if (steam ? name != "Steam" : !name.StartsWith("SnowRunner ::", StringComparison.Ordinal)) return false;
         // The managed window inventory independently checks the executable path.
         return GetForegroundWindow() == hwnd;
     }

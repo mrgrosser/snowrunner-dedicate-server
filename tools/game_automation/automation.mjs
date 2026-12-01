@@ -4,11 +4,12 @@ import { join } from "node:path";
 
 const APP = "steam://rungameid/1465360";
 const GAME = /[\\/]SnowRunner[\\/]Sources[\\/]Bin[\\/]SnowRunner\.exe$/i;
+const STEAM = /[\\/]Steam[\\/]bin[\\/]cef[\\/]cef\.win(?:64|7)[\\/]steamwebhelper\.exe$/i;
 const normalize = value => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const adapter = join(homedir(), "AppData", "Local", "Temp", "SnowRunnerGameAutomation", "MenuOcr.exe");
 
-function nativeForeground(window) {
-    const r = spawnSync(adapter, ["--foreground", String(window.id)],
+function nativeForeground(window, steam = false) {
+    const r = spawnSync(adapter, [steam ? "--steam-foreground" : "--foreground", String(window.id)],
         { windowsHide: true, timeout: 3000, encoding: "utf8" });
     return r.status === 0 && r.stdout.trim() === "true";
 }
@@ -29,12 +30,18 @@ export function classify(page) {
     const has = phrase => lines.some(line => (" " + line + " ").includes(" " + phrase + " "));
     const every = (...phrases) => phrases.every(has);
     const all = lines.join(" ");
+    if (has("on screen keyboard")) return "blocked";
     if (/\b(password|authenticat\w*|sign in|log in|login|verification code|licen[cs]e agreement|licen[cs]ing|end user licen[cs]e|terms of service|user account control|security (?:prompt|approval)|permission to|delete save|overwrite|previous game|will be lost)\b/.test(all)) return "blocked";
     if (has("warning") || has("warning i") || has("do you wish")) {
-        if (all.includes("do you wish to return to main menu") && every("accept", "refuse")) return "confirmMain";
-        if (all.includes("do you wish to exit") && every("accept", "refuse")) return "confirmExit";
+        const questions = lines.filter(line => line.includes("do you wish"));
+        if (!questions.length || !every("accept", "refuse")) return "unknown";
+        if (questions.every(line => line === "do you wish to return to main menu")) return "confirmMain";
+        if (questions.every(line => /^do you wish to exit(?: the game)?$/.test(line))) return "confirmExit";
         return "unknown";
     }
+    if (every("summer proving grounds", "winter proving grounds")) return "provingGroundsPicker";
+    if (every("more options", "select map")) return "modOptions";
+    if (every("mod browser", "more") && !has("new game") && !has("exit game")) return "modBrowser";
     if (every("load game", "start co op", "new game") ||
         every("trials", "mod browser", "credits", "exit game")) return "main";
     if (every("continue", "return to main menu", "settings")) return "pause";
@@ -44,7 +51,8 @@ export function classify(page) {
     if (every("create", "free camera", "mod manager")) return "yard";
     if (has("handbrake") && (has("functions") || has("auto"))) return "driving";
     if (has("loading")) return "loading";
-    if (has("press") && has("snowrunner") && !has("accept") && !has("refuse") && lines.length <= 5) return "title";
+    if (has("press") && (has("snowrunner") || has("snow runner")) &&
+        !has("accept") && !has("refuse") && new Set(lines).size <= 5) return "title";
     return "unknown";
 }
 
@@ -88,6 +96,11 @@ const routes = {
     leavePicker: { from: ["slots"], to: ["main"], click: "Back" },
     loadCampaign: { from: ["slots"], to: ["loading", "garage", "driving"], slot: 2, title: "Black River" },
     loadYard: { from: ["slots"], to: ["loading", "yard"], slot: 3, title: "mod level sr center yard" },
+    closeGame: { from: ["main", "slots", "yard", "garage", "driving", "pause"], to: ["closed", "confirmExit"], key: "Alt+F4" },
+    openModBrowser: { from: ["main"], to: ["modBrowser"], click: "Mod Browser" },
+    moreModOptions: { from: ["modBrowser"], to: ["modOptions"], click: "More" },
+    selectProvingGrounds: { from: ["modOptions"], to: ["provingGroundsPicker"], click: "Select Map" },
+    loadSummer: { from: ["provingGroundsPicker"], to: ["loading", "yard"], click: "Summer Proving Grounds" },
     exit: { from: ["pause", "main"], to: ["confirmExit", "closed"], click: "Exit Game" },
     acceptExit: { from: ["confirmExit"], to: ["closed"], click: "Accept" }
 };
@@ -107,6 +120,21 @@ function slotPoint(page, slot, title) {
     return { x: point.x, y: point.y + page.height * 0.035 };
 }
 
+function libraryPlayPoint(page) {
+    if (classify(page) === "blocked") throw new Error("Steam requires review.");
+    const menu = page.lines.map(row => normalize(row.text)).join(" ");
+    if (!menu.includes("library") || !menu.includes("cloud status")) throw new Error("Steam Library game page required.");
+    // The game's own banner is inside the detail pane. A title appearing in
+    // the sidebar alone cannot establish which Steam game would launch.
+    const banner = page.lines.some(row => {
+        const words = row.words.filter(w => w.x > page.width * .2 && w.y > page.height * .12 && w.y < page.height * .5);
+        return /^snowrunner$/.test(normalize(words.map(w => w.text).join(" ")).replaceAll(" ", ""));
+    });
+    if (!banner) throw new Error("SnowRunner game banner not recognized.");
+    return locate(page, "Play", w => w.x > page.width * .2 && w.x < page.width * .4 &&
+        w.y > page.height * .4 && w.y < page.height * .68);
+}
+
 export class GameAutomation {
     constructor(sky, readScreenshot = recognize, foreground = nativeForeground) {
         this.sky = sky;
@@ -116,6 +144,37 @@ export class GameAutomation {
         this.current = null;
         this.pending = null;
         this.loadPicker = false;
+        this.library = null;
+    }
+
+    async observeLibrary(activate = false) {
+        this.library = null;
+        const windows = (await this.sky.list_windows()).filter(w => STEAM.test(w.app) && w.title === "Steam");
+        if (windows.length !== 1) throw new Error("Unique Steam Library window required.");
+        const window = windows[0];
+        if (activate) await this.sky.activate_window({window});
+        if (!this.foreground(window, true)) throw new Error("Steam Library is not foreground.");
+        const capture = await this.sky.get_window_state({window, include_screenshot:true, include_text:false});
+        if (capture.screenshots.length !== 1) throw new Error("Unexpected Steam modal.");
+        const shot = capture.screenshots[0], page = this.readScreenshot(shot);
+        const play = libraryPlayPoint(page);
+        this.library = {window, shot, page, play, observedAt:Date.now()};
+        return {state:"steamLibrary", id:shot.id};
+    }
+
+    async playFromLibrary(id) {
+        const old = this.library;
+        if (!old || old.shot.id !== id || Date.now()-old.observedAt > 30000 || await this.find())
+            throw new Error("Fresh Steam game page and closed retail client required.");
+        await this.observeLibrary();
+        const fresh = this.library;
+        if (old.window.id !== fresh.window.id || Math.hypot(old.play.x-fresh.play.x, old.play.y-fresh.play.y) > 3 ||
+            !this.foreground(fresh.window, true)) throw new Error("Steam foreground or Play control changed.");
+        this.library = null;
+        await this.sky.click({window:fresh.window,screenshotId:fresh.shot.id,
+            x:Math.round(fresh.play.x*fresh.shot.width/fresh.page.width),
+            y:Math.round(fresh.play.y*fresh.shot.height/fresh.page.height)});
+        return this.waitForLaunch();
     }
 
     async find() {
@@ -140,8 +199,16 @@ export class GameAutomation {
         // The Steam URI is the installed app identifier observed on this PC.
         // Some Sky versions report a timeout while Steam finishes launching.
         let launchError;
-        try { await this.sky.launch_app({ app: APP }); } catch (err) { launchError = err; }
-        for (let n = 0; n < 20; n++) {
+        try { await this.sky.launch_app({ app: APP }); }
+        catch (error) {
+            if (!/time(?:d\s*out|out)/i.test(error.message) || /stop|approval|denied|cancel/i.test(error.message)) throw error;
+            launchError = error;
+        }
+        return this.waitForLaunch(launchError);
+    }
+
+    async waitForLaunch(launchError) {
+        for (let n = 0; n < 30; n++) {
             if (await this.find()) {
                 // A fresh Steam process can expose a placeholder window while
                 // Windows is still transferring foreground ownership.
@@ -278,9 +345,12 @@ export class GameAutomation {
         catch (error) {
             // A graceful exit can destroy the window between enumeration and
             // capture. Only exit routes may resolve that race as success.
-            if (!route.to.includes("closed") || await this.find()) throw error;
+            if (!route.to.includes("closed") || !/no screenshot targets found|game window unavailable|window is not a usable app window/i.test(error.message) ||
+                await this.find()) throw error;
             next = await this.observe();
         }
+        if (name === "closeGame" && next.state === current.state)
+            next = await this.waitFor(route.to, 3000);
         const verified = route.to.includes(next.state);
         if (verified) this.pending = null;
         return { ...next, action: name, attempt, verified };

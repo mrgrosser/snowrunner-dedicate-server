@@ -36,7 +36,7 @@ function harness(start = yard) {
 }
 
 test("security and sign-in overlays take precedence over visible menu labels", () => {
-    for (const overlay of ["User Account Control", "Sign in", "License Agreement"]) {
+    for (const overlay of ["User Account Control", "Sign in", "License Agreement", "On-Screen Keyboard"]) {
         assert.equal(classify(page(...mainLabels, overlay)), "blocked", overlay);
     }
 });

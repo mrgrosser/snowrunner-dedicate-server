@@ -77,6 +77,9 @@ internal static class MenuOcr
                     var rows = new List<object>();
                     AddLines(rows, highContrast, true, 0, 0);
                     AddLines(rows, result, false, 0, 0);
+                    if (result.Text.IndexOf("SNOWRUNNER", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        highContrast.Text.IndexOf("SNOWRUNNER", StringComparison.OrdinalIgnoreCase) >= 0)
+                        await RecognizeRegion(engine, rows, colors, bitmap.PixelWidth, bitmap.PixelHeight, .468, .750, .039, .797, 165);
                     await RecognizeRegion(engine, rows, colors, bitmap.PixelWidth, bitmap.PixelHeight, .55, .903, .443, .953, 90);
                     if (result.Text.IndexOf("WARNING", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         highContrast.Text.IndexOf("WARNING", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -106,8 +109,8 @@ internal static class MenuOcr
     {
         try {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-            if (args.Length == 2 && args[0] == "--foreground") {
-                Console.Write(Foreground.IsRetailGame(args[1]) ? "true" : "false");
+            if (args.Length == 2 && (args[0] == "--foreground" || args[0] == "--steam-foreground")) {
+                Console.Write(Foreground.Matches(args[1], args[0] == "--steam-foreground") ? "true" : "false");
                 return 0;
             }
             if (args.Length != 0) return 2;

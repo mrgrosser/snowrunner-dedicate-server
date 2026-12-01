@@ -39,7 +39,18 @@ public:
         if (bytes > 0) {
             std::string response(buffer, bytes);
             const std::string prefix = "SR1 LEVEL? ";
-            if (response.starts_with(prefix) && response.size() == prefix.size() + 32 &&
+            const std::string statePrefix = "SR1 STATE? ";
+            if (response.starts_with(statePrefix) && response.size() == statePrefix.size() + 32 &&
+                response.find_first_not_of("0123456789abcdef", statePrefix.size()) == std::string::npos) {
+                const char* name = game_->GetLevelName();
+                std::string level = name ? name : "";
+                if (!level.empty() && level.size() <= 128 &&
+                    level.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos) {
+                    auto reply = "SR1 STATE " + response.substr(statePrefix.size()) + " " + level +
+                        (game_->IsInGame() ? " 1" : " 0") + (game_->IsPaused() ? " 1" : " 0");
+                    send(socket_, reply.data(), static_cast<int>(reply.size()), 0);
+                }
+            } else if (response.starts_with(prefix) && response.size() == prefix.size() + 32 &&
                 response.find_first_not_of("0123456789abcdef", prefix.size()) == std::string::npos) {
                 nonce_ = response.substr(prefix.size());
                 lastReply_ = now;
