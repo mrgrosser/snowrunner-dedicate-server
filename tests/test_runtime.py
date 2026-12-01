@@ -1,0 +1,121 @@
+import hashlib
+import hmac
+import http.client
+import json
+from pathlib import Path
+import secrets
+import socket
+import ssl
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import closing
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from runtime import Config, LEASE_SECONDS, Runtime, serve
+from lan_world import signed
+
+
+class RuntimeTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.cfg = Config(root / "data", root / "config", "first", "test.invalid", 0, 0, 0,
+                          root / "config" / "admin.token", "test")
+        self.runtime = Runtime(self.cfg)
+        self.addCleanup(lambda: self.runtime.db.close())
+        self.level = "mod_level_test"
+        self.key = bytes.fromhex(self.runtime.enroll("guest")["key"])
+
+    def message(self, kind, *args, now=None):
+        now = time.time() if now is None else now
+        stamp = int(now if kind == "SRW1" else now * 1000)
+        body = " ".join(map(str, (kind, "guest", stamp, secrets.token_hex(16), self.level, *args)))
+        return signed(self.key, body.encode())
+
+    def test_lease_auth_and_metadata(self):
+        now = time.time()
+        meta = self.message("SRM1", "0.1.0", "unknown", 123456, now=now)
+        self.assertIsNone(self.runtime.packet(meta, now))
+        self.assertTrue(self.runtime.packet(self.message("SRW1", -1, 0, now=now), now))
+        self.assertTrue(self.runtime.packet(meta, now))
+        self.assertIsNone(self.runtime.packet(meta, now))
+        session, = self.runtime.metrics()["connected_players"]
+        self.assertEqual(session["client_version"], "0.1.0")
+        self.assertIsNone(session["vehicle_model"])
+        self.assertEqual(session["steam_build"], "123456")
+        self.runtime.expire(now + LEASE_SECONDS)
+        self.assertEqual(self.runtime.metrics()["connected_players"], [])
+        self.runtime.disconnect("guest")
+        self.assertIsNone(self.runtime.packet(self.message("SRW1", -1, 0, now=now), now))
+        later = now + LEASE_SECONDS + 1
+        self.assertTrue(self.runtime.packet(self.message("SRW1", -1, 0, now=later), later))
+        self.runtime.revoke("guest")
+        self.assertIsNone(self.runtime.packet(self.message("SRW1", -1, 0, now=later), later))
+
+    def test_real_udp_https_and_restart(self):
+        # Pick three unused loopback ports while the sockets are all reserved.
+        sockets = [socket.socket(type=kind) for kind in (socket.SOCK_DGRAM, socket.SOCK_STREAM, socket.SOCK_STREAM)]
+        try:
+            for sock in sockets:
+                sock.bind(("127.0.0.1", 0))
+            self.cfg.udp, self.cfg.https, self.cfg.admin_port = [s.getsockname()[1] for s in sockets]
+        finally:
+            for sock in sockets:
+                sock.close()
+        stop = threading.Event()
+        worker = threading.Thread(target=serve, args=(self.runtime, stop, "127.0.0.1"), daemon=True)
+        worker.start()
+        context = ssl.create_default_context(cafile=str(self.cfg.config / "host.pem"))
+        headers = {"Authorization": "Bearer " + self.cfg.token.read_text().strip()}
+
+        def request(port, path, headers, payload=None):
+            with closing(http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=2)) as conn:
+                conn.request("GET" if payload is None else "POST", path, headers=headers,
+                             body=json.dumps(payload) if payload else None)
+                response = conn.getresponse()
+                return response.status, response.read()
+
+        try:
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    self.assertEqual(request(self.cfg.admin_port, "/healthz", {})[0], 200)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+            with socket.socket(type=socket.SOCK_DGRAM) as peer:
+                peer.settimeout(2)
+                for msg in (self.message("SRW1", -1, 0), self.message("SRP1", "put", 1000, 2000, -3000, 100)):
+                    peer.sendto(msg, ("127.0.0.1", self.cfg.udp))
+                    reply = peer.recv(1024)
+                    self.assertEqual(reply, signed(self.key, reply.rsplit(b" ", 1)[0]))
+            player_auth = {"X-Player":"guest", "Authorization":"Bearer " + hmac.digest(
+                self.key, b"checkpoint-v1", hashlib.sha256).hex()}
+            self.assertEqual(request(self.cfg.https, "/vehicle-checkpoint", headers)[0], 403)
+            status, body = request(self.cfg.https, "/vehicle-checkpoint", player_auth)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["telemetry"]["position_mm"], [1000, 2000, -3000])
+            status, body = request(self.cfg.admin_port, "/api/status", headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["connected_players"][0]["player"], "guest")
+            headers["Content-Type"] = "application/json"
+            self.assertEqual(request(self.cfg.admin_port, "/api/worlds/create", headers,
+                             dict(world="second", map="level_us_01_01", hour=8))[0], 200)
+            self.assertEqual(request(self.cfg.admin_port, "/api/worlds/select", headers, dict(world="second"))[0], 200)
+            self.assertIsNone(json.loads(request(self.cfg.https, "/vehicle-checkpoint", player_auth)[1])["telemetry"])
+        finally:
+            stop.set()
+            worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.runtime.db.close()
+        self.runtime = Runtime(self.cfg)
+        self.assertEqual(self.runtime.world, "second")
+        self.assertEqual(self.runtime.metrics()["connected_players"], [])
+        self.assertEqual(self.runtime.last_pose("first", "guest")["position_mm"], [1000, 2000, -3000])
+        self.assertEqual(self.runtime.credential("guest"), self.key)

@@ -1,5 +1,16 @@
 # Development roadmap
 
+| Docker priority | Exit criterion |
+|---|---|
+| POC-1 | Healthy Linux container, network listeners and durable state across restart. |
+| POC-2 | Private authenticated administration from a second machine, including enrollment, settings, backup and diagnostics. |
+| POC-3 | One versioned Windows installation and removal path, with credentials and build checks. |
+| POC-4 | A real licensed client authenticates to the VM, reports its map and truck, disconnects and reconnects. |
+| POC-5 | A disposable client campaign recovers supported world and vehicle checkpoints after a server restart. |
+| POC-6 | Two live clients interact with the same persistent world. Resume vehicle simulation dispatch against the Docker service. |
+
+Earlier milestones and their evidence follow.
+
 | Milestone | Acceptance test | Status |
 |---|---|---|
 | 0. Baseline | Identify retail build, reproduce validation and prior inspector tests, initialize Steam client | Complete |

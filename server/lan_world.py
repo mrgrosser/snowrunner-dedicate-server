@@ -29,16 +29,17 @@ def change(db, world, level, hour):
 
 
 class WorldEndpoint:
-    def __init__(self, db, world, keys):
+    def __init__(self, db, world, keys, report=True):
         self.db, self.world, self.keys = db, world, keys
         self.seen = {}
         self.last_report = {}
         self.live_poses = {}
+        self.report = report
 
     def motion(self, packet, now):
         # Positions are millimetres, heading is hundredths of a degree.
         # Each authenticated identity owns a single current driver pose.
-        match = re.fullmatch(rb"SRP1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) (level_[a-z0-9_]{1,64}) (get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}) ([a-f0-9]{64})", packet)
+        match = re.fullmatch(rb"SRP1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) ((?:mod_)?level_[a-z0-9_]{1,64}) (get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}) ([a-f0-9]{64})", packet)
         if not match:
             return
         player, stamp, nonce, level, command = match.groups()[:5]
@@ -64,6 +65,17 @@ class WorldEndpoint:
         return signed(key, b"SRP1 " + nonce + b" " + result)
 
     def handle(self, packet, now):
+        if packet.startswith(b"SRM1 "):
+            match = re.fullmatch(rb"SRM1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) (?:mod_)?level_[a-z0-9_]{1,64} [A-Za-z0-9_.-]{1,64} [A-Za-z0-9_.-]{1,64}(?: [0-9]{1,12})? [a-f0-9]{64}", packet)
+            if not match or abs(int(match[2]) - now * 1000) > 2000:
+                return
+            player = match[1].decode()
+            key = self.keys.get(player)
+            if not key or not hmac.compare_digest(signed(key, packet.rsplit(b" ", 1)[0]), packet):
+                return
+            if self.replay(player, match[3], now, now + 4):
+                return
+            return signed(key, b"SRM1 " + match[3] + b" ok")
         if packet.startswith(b"SRP1 "):
             return self.motion(packet, now)
         match = re.fullmatch(rb"SRW1 ([a-z0-9_-]{1,32}) (\d{10}) ([0-9a-f]{32}) ([a-zA-Z0-9_-]{1,128}) (-?\d{1,4}) (\d{1,12}) ([0-9a-f]{64})", packet)
@@ -76,20 +88,25 @@ class WorldEndpoint:
         body = packet.rsplit(b" ", 1)[0]
         if not hmac.compare_digest(signed(key, body), packet):
             return
-        self.seen = {k: expiry for k, expiry in self.seen.items() if expiry >= now}
-        token = (player, match[3])
-        if token in self.seen:
+        if self.replay(player, match[3], now, int(match[2]) + 30):
             return
-        self.seen[token] = int(match[2]) + 30
         record = dispatch(self.db, {"op": "get", "world": self.world})
         state = record["state"]
         level = match[4].decode()
         report = (level, int(match[6]), record["revision"])
-        if self.last_report.get(player) != report:
+        if self.report and self.last_report.get(player) != report:
             self.last_report[player] = report
             print(f"{player} map={level} observed_clock_minutes={int(match[5])} applied_revision={report[1]} server_revision={report[2]}", flush=True)
         reply = f"SRW1 {match[3].decode()} {self.world} {state['active_map']} {record['revision']} {state['clock_hour']}"
         return signed(key, reply.encode())
+
+    def replay(self, player, nonce, now, expiry):
+        self.seen = {k: until for k, until in self.seen.items() if until >= now}
+        token = (player, nonce)
+        if token in self.seen:
+            return True
+        self.seen[token] = expiry
+        return False
 
 
 def main():

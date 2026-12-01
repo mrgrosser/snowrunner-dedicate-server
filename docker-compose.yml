@@ -1,0 +1,38 @@
+name: snowrunner
+services:
+  server:
+    build:
+      context: .
+      args:
+        SR_GIT_REVISION: ${SR_GIT_REVISION:-unknown}
+    restart: unless-stopped
+    stop_grace_period: 20s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m
+    environment:
+      SR_PUBLIC_HOST: ${SR_PUBLIC_HOST:?set the DNS name or LAN IP used by clients}
+      SR_WORLD: ${SR_WORLD:-expedition}
+      SR_UDP_PORT: ${SR_UDP_PORT:-37622}
+      SR_HTTPS_PORT: ${SR_HTTPS_PORT:-37623}
+      SR_ADMIN_PORT: ${SR_ADMIN_PORT:-8080}
+      SR_ADMIN_TOKEN_FILE: /srv/config/admin.token
+    ports:
+      - "${SR_GAME_BIND:-127.0.0.1}:${SR_UDP_PORT:-37622}:${SR_UDP_PORT:-37622}/udp"
+      - "${SR_GAME_BIND:-127.0.0.1}:${SR_HTTPS_PORT:-37623}:${SR_HTTPS_PORT:-37623}/tcp"
+      - "${SR_ADMIN_BIND:-127.0.0.1}:${SR_ADMIN_PORT:-8080}:${SR_ADMIN_PORT:-8080}/tcp"
+    volumes:
+      - world:/srv/data
+      - config:/srv/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  world:
+    name: ${SR_DATA_VOLUME:-snowrunner-world}
+  config:
+    name: ${SR_CONFIG_VOLUME:-snowrunner-config}

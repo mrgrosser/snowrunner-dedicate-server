@@ -1,5 +1,13 @@
 # Architecture decisions
 
+## Deployable host
+
+One non-root Linux process owns the authenticated UDP endpoint, pinned HTTPS checkpoint service and private HTTPS management dashboard. The application calls the existing world store and transport implementations. A Docker volume holds the SQLite world, telemetry and backups. A separate private volume holds the TLS identity, administration token, player enrollments and optional client archive. The same two volumes attach across image replacements. The game, Steam and the Windows client loader run exclusively on the player's PC.
+
+The active world and vehicle reservations are durable. Live sessions expire on missing heartbeats and must authenticate again after a restart. The dashboard reports the running image's Git revision. Position telemetry and checkpoint restoration have distinct meanings: the first reports what the game did, and the second restores supported saved state when loading a designated test campaign. A live replica still requires a verified game-side movement callback.
+
+## Earlier host investigation
+
 Keep game-compatible transport and world storage independent. Defer the implementation language and simulation ownership until a real-client handshake identifies the required host responsibilities. Retain the read-only Python save inspector. Use the licensed client to collect reference behavior. If the native host path stalls, evaluate a minimal PC plugin using SnowLoader game-state and level APIs, with a separate independent process. A successful telemetry exchange would validate an integration seam only. World loading, movement replication and server ownership require separate tests.
 
 ## World storage

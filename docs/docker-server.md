@@ -1,0 +1,50 @@
+# Deploy the standalone server
+
+Use a Linux VM with Docker Engine, Compose v2 or later, Git and a reachable private LAN address. The server image runs as UID 10001 on amd64 or arm64. The Dockerfile pins its Python base image and verifies hashes for its runtime wheels. The build context excludes credentials, saves, client binaries and captures.
+
+## First launch and updates
+
+Clone the project on the VM and create its local configuration:
+
+```sh
+git clone https://github.com/mrgrosser/snowrunner-dedicate-server.git snowrunner-server
+cd snowrunner-server
+umask 077
+cp .env.example .env
+```
+
+Set `SR_PUBLIC_HOST` to the address players use. Set `SR_GAME_BIND` to the VM's LAN interface address. Keep `SR_ADMIN_BIND=127.0.0.1` for an SSH tunnel or set it to the trusted private management interface. Publish the management endpoint only on a private network. For the first deployment and subsequent updates, use the full tested commit from the project branch:
+
+```sh
+sh deployment/deploy.sh YOUR_TESTED_40_CHARACTER_COMMIT
+```
+
+The script fetches from origin, permits fast-forward updates, builds the exact revision, starts the stack and checks its certificate-verified health endpoint. It uses Docker directly or the account's existing noninteractive Docker sudo authorization. Docker Compose or Portainer can manage the running stack. For a Portainer Git stack use this repository, its `docker-compose.yml`, the same environment values and the exact deployed revision. Keep a single stack attached to these named volumes.
+
+| Default port | Protocol | Purpose |
+|---|---|---|
+| 37622 | UDP | Authenticated heartbeat, motion and polling |
+| 37623 | HTTPS | Player-authenticated checkpoints and telemetry retrieval |
+| 8080 | HTTPS | Admin dashboard/API and minimal public health status |
+
+Configure the three ports with the matching `SR_*_PORT` variables in .env. The player configuration must match. `SR_DATA_VOLUME` controls world storage and `SR_CONFIG_VOLUME` controls persistent server identity. Back up both volumes privately. An in-app database backup is a consistent SQLite copy of world state. Enrollments, the private key and admin token are in the separate configuration volume.
+
+## Administration and enrollment
+
+The first startup creates a random admin token and TLS identity. On the dedicated host, use the following in a private interactive terminal to retrieve the token. Use account `admin` at the dashboard. Keep tokens outside tickets, logs and source control.
+
+```sh
+. ./deployment/compose.sh
+compose exec -T server cat /srv/config/admin.token
+compose exec -T server cat /srv/config/host.pem > host.pem
+```
+
+Transfer the public `host.pem` over the verified SSH connection. Use that certificate to verify HTTPS before entering credentials. For example, `curl --cacert host.pem https://YOUR_PRIVATE_HOST:8080/healthz` returns the health status. For browser access, trust that exact certificate in the management account's certificate store. For loopback-only management, forward port 8080 through SSH and open `https://127.0.0.1:8080/`.
+
+Use the dashboard to enroll a different player ID for each PC. It returns the player's credential on enrollment. Transfer that credential privately to that player along with the public certificate, port numbers and selected world. Revocation invalidates the enrollment. The dashboard also lists worlds, settings, current sessions, recent events, vehicle reports and backups. The client download becomes available once the deployment has its versioned Windows archive.
+
+## Verification and diagnosis
+
+On initial deployment of an idle stack, `sh deployment/verify_restart.sh` creates a timestamped test world, verifies it via authenticated HTTPS, restarts the server and verifies its stored hour and revision again. Active players will briefly disconnect during this test.
+
+Use `docker compose ps` and `docker compose logs --tail 100 server` (or the authorized sudo equivalent) to inspect health, revision and startup errors. A healthy dashboard with no heartbeat usually calls for checking the UDP port, player enrollment, private routing and clock synchronization. Checkpoint TLS failures call for checking the configured address and the pinned certificate. If the game build is unsupported, consult the client diagnostics before applying any checkpoint. A fresh heartbeat without valid truck telemetry should leave the corresponding dashboard fields unknown.

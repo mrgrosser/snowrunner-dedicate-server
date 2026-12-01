@@ -17,3 +17,11 @@ research/save_inventory.json
 .venv/
 *.sqlite
 *.sqlite-journal
+.env
+*.pem
+*.key
+*.sqlite-wal
+*.sqlite-shm
+/dist/
+/build/
+/deployment/private/

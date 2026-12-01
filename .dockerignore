@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!requirements.txt
+!server/
+!server/*.py
+!web/
+!web/*.html
+!web/*.js
+!web/*.css
+!deployment/
+!deployment/healthcheck.py

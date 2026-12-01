@@ -1,4 +1,10 @@
-# Milestone 5A work queue
+# Docker development queue
+
+1. Deploy the committed revision on the dedicated Linux host. Check the authenticated dashboard and restart persistence with the normal Docker volumes.
+2. Install the single versioned client package and connect through Steam. Inspect real map, vehicle, credentials, session expiry and reconnection on the VM.
+3. Verify recovery in a designated disposable campaign. Resume native movement against this deployment.
+
+## Preserved Milestone 5A queue
 
 Active objectives: verify unattended transitions in retail SnowRunner and move an independently identified CK1500 one metre from an authenticated server command, verifying both trucks after settling twice.
 

@@ -7,6 +7,7 @@ import hmac
 import ipaddress
 import json
 import math
+import os
 import re
 from pathlib import Path
 import secrets
@@ -84,13 +85,20 @@ def init_certificate(directory, host):
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "SnowRunner private test")])
     now = datetime.datetime.now(datetime.timezone.utc)
+    names = [x509.IPAddress(ipaddress.ip_address("127.0.0.1")), x509.DNSName("localhost")]
+    try:
+        public_name = x509.IPAddress(ipaddress.ip_address(host))
+    except ValueError:
+        public_name = x509.DNSName(host)
+    if public_name not in names:
+        names.append(public_name)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
             .public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - datetime.timedelta(minutes=5))
-            .not_valid_after(now + datetime.timedelta(days=30))
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(host))]), False)
+            .not_valid_after(now + datetime.timedelta(days=365))
+            .add_extension(x509.SubjectAlternativeName(names), False)
             .sign(key, hashes.SHA256()))
-    with (directory / "tls.key").open("xb") as f:
+    with os.fdopen(os.open(directory / "tls.key", os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600), "wb") as f:
         f.write(key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     with (directory / "host.pem").open("xb") as f:
         f.write(cert.public_bytes(pem))
@@ -104,30 +112,20 @@ def manifest(directory, world):
                        "level": state["active_map"], "hour": state["clock_hour"]}).encode()
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--directory", type=Path, required=True)
-    p.add_argument("--world", default="expedition")
-    p.add_argument("--host", required=True)
-    p.add_argument("--port", type=int, default=37623)
-    a = p.parse_args()
-    if not (a.directory / "host.pem").exists():
-        init_certificate(a.directory, a.host)
+def make_checkpoint_server(host, port, directory, active_world, credential, cert_dir, *, last_pose=None,
+                           auth_error=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(a.directory / "host.pem", a.directory / "tls.key")
-    credentials = {}
-    for ini in a.directory.glob("*.ini"):
-        cfg = configparser.ConfigParser()
-        cfg.read(ini)
-        key = bytes.fromhex(cfg["world"]["key"])
-        credentials[cfg["world"]["player"]] = hmac.digest(key, b"checkpoint-v1", hashlib.sha256).hex()
+    ctx.load_cert_chain(cert_dir / "host.pem", cert_dir / "tls.key")
 
     class Download(BaseHTTPRequestHandler):
         def authorized(self):
             player = self.headers.get("X-Player", "")
             token = self.headers.get("Authorization", "")
-            if player not in credentials or not secrets.compare_digest(
-                    token.encode(), ("Bearer " + credentials[player]).encode()):
+            key = credential(player)
+            expected = "Bearer " + hmac.digest(key, b"checkpoint-v1", hashlib.sha256).hex() if key else None
+            if expected is None or not secrets.compare_digest(token.encode(), expected.encode()):
+                if auth_error is not None:
+                    auth_error()
                 self.send_error(403)
                 return False
             return True
@@ -142,8 +140,13 @@ def main():
         def do_GET(self):
             if not self.authorized():
                 return
+            world = active_world()
             if self.path == "/checkpoint":
-                self.reply(manifest(a.directory, a.world))
+                self.reply(manifest(directory, world))
+            elif self.path == "/vehicle-checkpoint" and last_pose is not None:
+                player = self.headers["X-Player"]
+                self.reply(json.dumps({"world": world, "player": player,
+                                       "telemetry": last_pose(world, player)}).encode())
             elif self.path == "/yard-move":
                 binding = self.headers.get("X-Yard-Binding", "")
                 if (not re.fullmatch("[0-9a-f]{32}", binding)
@@ -152,13 +155,13 @@ def main():
                         or self.headers.get("X-Steam-Build") != str(BUILD)):
                     self.send_error(400)
                     return
-                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
-                    command = pending(db, a.world, self.headers["X-Player"], binding,
+                with closing(sqlite3.connect(directory / "world.sqlite")) as db:
+                    command = pending(db, world, self.headers["X-Player"], binding,
                                       time.time_ns() // 1_000_000)
-                self.reply(json.dumps({"world": a.world, "command": command}).encode())
+                self.reply(json.dumps({"world": world, "command": command}).encode())
             elif self.path in ("/parking", "/pose"):
-                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
-                    record = dispatch(db, {"op": "get", "world": a.world})
+                with closing(sqlite3.connect(directory / "world.sqlite")) as db:
+                    record = dispatch(db, {"op": "get", "world": world})
                 field = "pose_targets" if self.path == "/pose" else "parking_targets"
                 target = record["state"].get(field, {}).get(self.headers["X-Player"])
                 if target is None:
@@ -166,8 +169,8 @@ def main():
                     return
                 self.reply(json.dumps({"revision": record["revision"], "target": target}).encode())
             elif self.path == "/discovery":
-                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
-                    record = dispatch(db, {"op": "get", "world": a.world})
+                with closing(sqlite3.connect(directory / "world.sqlite")) as db:
+                    record = dispatch(db, {"op": "get", "world": world})
                 flags = record["state"]["maps"].get(BLACK_RIVER, {}).get("discovery", {})
                 self.reply(json.dumps({"revision": record["revision"], "level": BLACK_RIVER,
                                        "towers": sorted(k for k in TOWERS if flags.get(k) is True)}).encode())
@@ -177,6 +180,7 @@ def main():
         def do_POST(self):
             if not self.authorized():
                 return
+            world = active_world()
             if self.path not in ("/discovery", "/parking", "/pose"):
                 self.send_error(404)
                 return
@@ -185,11 +189,11 @@ def main():
                 if not 1 <= length <= (32 if self.path == "/discovery" else 512):
                     raise ValueError("Invalid length")
                 body = self.rfile.read(length).decode("ascii")
-                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
+                with closing(sqlite3.connect(directory / "world.sqlite")) as db:
                     if self.path in ("/parking", "/pose"):
-                        revision = reserve_parking(db, a.world, self.headers["X-Player"], json.loads(body), self.path == "/pose")
+                        revision = reserve_parking(db, world, self.headers["X-Player"], json.loads(body), self.path == "/pose")
                     else:
-                        revision = discover(db, a.world, body)
+                        revision = discover(db, world, body)
             except ValueError:
                 self.send_error(400)
                 return
@@ -199,19 +203,37 @@ def main():
             pass
 
     class Service(ThreadingHTTPServer):
+        daemon_threads = False
+
         def get_request(self):
             sock, addr = super().get_request()
             sock.settimeout(5)
             return sock, addr
 
-    with Service((a.host, a.port), Download) as server:
-        # Wrap accepted sockets in their worker threads so idle handshakes
-        # cannot block other clients.
-        class TLSDownload(Download):
-            def setup(self):
-                self.request = ctx.wrap_socket(self.request, server_side=True)
-                super().setup()
-        server.RequestHandlerClass = TLSDownload
+    service = Service((host, port), Download)
+    try:
+        service.socket = ctx.wrap_socket(service.socket, server_side=True, do_handshake_on_connect=False)
+    except BaseException:
+        service.server_close()
+        raise
+    return service
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--directory", type=Path, required=True)
+    p.add_argument("--world", default="expedition")
+    p.add_argument("--host", required=True)
+    p.add_argument("--port", type=int, default=37623)
+    a = p.parse_args()
+    if not (a.directory / "host.pem").exists():
+        init_certificate(a.directory, a.host)
+    keys = {}
+    for ini in a.directory.glob("*.ini"):
+        cfg = configparser.ConfigParser()
+        cfg.read(ini)
+        keys[cfg["world"]["player"]] = bytes.fromhex(cfg["world"]["key"])
+    with make_checkpoint_server(a.host, a.port, a.directory, lambda: a.world, keys.get, a.directory) as server:
         print(f"Serving private world checkpoint on HTTPS {server.server_port}", flush=True)
         server.serve_forever()
 
