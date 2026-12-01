@@ -1,6 +1,6 @@
 # Blockers
 
-The Linux service can accept reports without a native truck movement callback. A game-side simulation dispatch that moves the original remote truck remains open. A retail Steam client joining a shared running world and two-client live physics require separate acceptance. Previous investigations follow for reference.
+Two licensed Windows clients have authenticated to the Linux deployment and reported actual chassis samples. Vehicle model identification and game-side execution of a received movement command remain outstanding. A game-side simulation dispatch that moves the original remote truck remains open. A retail Steam client joining a shared running world and two-client live physics require separate acceptance. Previous investigations follow for reference.
 
 A private reference join requires a second licensed account on a second client. Designate one side host and one guest. The native host interface remains unknown. Installed network DLLs and configuration labels have not yielded a callable server boot path. No stock join or compatibility extension has passed Milestone 2.
 

@@ -21,6 +21,8 @@ sh deployment/deploy.sh YOUR_TESTED_40_CHARACTER_COMMIT
 
 The script fetches from origin, permits fast-forward updates, builds the exact revision, starts the stack and checks its certificate-verified health endpoint. It uses Docker directly or the account's existing noninteractive Docker sudo authorization. Docker Compose or Portainer can manage the running stack. For a Portainer Git stack use this repository, its `docker-compose.yml`, the same environment values and the exact deployed revision. Keep a single stack attached to these named volumes.
 
+From the Windows development checkout, run `deployment/publish.ps1 -Server <VM> -Login <user> -IdentityFile <private-key-path> -KnownHostsFile <verified-host-pins>`. It verifies that local HEAD matches GitHub main and uses strict host-key checking for the remote deployment. The VM clone is `~/snowrunner-server`. Add `-CheckOnly` to check health and display the deployed revision without updating. Establish the host pin first using the fingerprint from the VM console.
+
 | Default port | Protocol | Purpose |
 |---|---|---|
 | 37622 | UDP | Authenticated heartbeat, motion and polling |

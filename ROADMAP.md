@@ -9,6 +9,8 @@
 | POC-5 | A disposable client campaign recovers supported world and vehicle checkpoints after a server restart. |
 | POC-6 | Two live clients interact with the same persistent world. Resume vehicle simulation dispatch against the Docker service. |
 
+The initial Docker deployment passed on revision 5227aba. POC-1 and POC-2 passed on the VM. POC-3 has a tested Windows package. POC-4 passed with a licensed gaming PC, including automatic reconnect. The vehicle model name remains unknown. POC-5 has durable checkpoints and closed-game restoration tooling. Its Docker-to-retail restoration test remains open. POC-6 requires game-side execution and independent visual verification.
+
 Earlier milestones and their evidence follow.
 
 | Milestone | Acceptance test | Status |

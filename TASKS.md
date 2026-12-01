@@ -1,8 +1,8 @@
 # Docker development queue
 
-1. Monitor the enrolled gaming PC on the deployed dashboard while it launches the unified client, loads the disposable campaign, and drives. Capture map, extension version, vehicle position, heading, disconnect, and reconnect. The Docker health, database restart, authentication, and Windows-to-Linux protocol checks have passed.
-2. Compare the actual retail readings with the stored vehicle checkpoint. Verify any unknown fields on the dashboard against the client log.
-3. Verify recovery in a designated disposable campaign. Resume native movement against this deployment.
+1. On the development PC use client 0.1.1 and its registered disposable campaign. Run campaign inspect, capture its CK1500 with campaign pose-capture, restart the server, drive/save/exit, inspect again, and run campaign pose-apply with the new map hash. Compare retail position and independent readback with the capture.
+2. The real-driver read-only Alaska relay test passed. Use this working transport as the input for the retail receiver.
+3. Exercise a validated game-owned movement action with the Docker command and measure both trucks after physics settles. Resume recorded playback once the one-metre test passes.
 
 ## Preserved Milestone 5A queue
 
