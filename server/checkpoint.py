@@ -12,10 +12,12 @@ from pathlib import Path
 import secrets
 import sqlite3
 import ssl
+import time
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from world_store import dispatch
+from yard_move import BUILD, ENTITY, LEVEL, pending
 
 TOWERS = {f"US_01_01_W{i}" for i in (1, 3, 4, 5, 6, 7, 8, 9)}
 BLACK_RIVER = "level_us_01_01"
@@ -142,6 +144,18 @@ def main():
                 return
             if self.path == "/checkpoint":
                 self.reply(manifest(a.directory, a.world))
+            elif self.path == "/yard-move":
+                binding = self.headers.get("X-Yard-Binding", "")
+                if (not re.fullmatch("[0-9a-f]{32}", binding)
+                        or self.headers.get("X-Level") != LEVEL
+                        or self.headers.get("X-Entity") != ENTITY
+                        or self.headers.get("X-Steam-Build") != str(BUILD)):
+                    self.send_error(400)
+                    return
+                with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
+                    command = pending(db, a.world, self.headers["X-Player"], binding,
+                                      time.time_ns() // 1_000_000)
+                self.reply(json.dumps({"world": a.world, "command": command}).encode())
             elif self.path in ("/parking", "/pose"):
                 with closing(sqlite3.connect(a.directory / "world.sqlite")) as db:
                     record = dispatch(db, {"op": "get", "world": a.world})
@@ -198,7 +212,7 @@ def main():
                 self.request = ctx.wrap_socket(self.request, server_side=True)
                 super().setup()
         server.RequestHandlerClass = TLSDownload
-        print(f"Serving private world checkpoint on HTTPS {a.port}", flush=True)
+        print(f"Serving private world checkpoint on HTTPS {server.server_port}", flush=True)
         server.serve_forever()
 
 

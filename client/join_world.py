@@ -130,7 +130,7 @@ def write_campaign(path, original, doc, backup_dir):
         tmp.unlink(missing_ok=True)
 
 
-def fetch_checkpoint(kit, endpoint="checkpoint", tower=None):
+def checkpoint_credentials(kit):
     import ipaddress
     import re
     cfg = configparser.ConfigParser()
@@ -141,6 +141,11 @@ def fetch_checkpoint(kit, endpoint="checkpoint", tower=None):
     if not re.fullmatch(r"[a-z0-9_-]{1,32}", player):
         raise ValueError("Invalid player setting")
     bearer = hmac.digest(bytes.fromhex(conf["key"]), b"checkpoint-v1", hashlib.sha256).hex()
+    return host, player, bearer
+
+
+def fetch_checkpoint(kit, endpoint="checkpoint", tower=None):
+    host, player, bearer = checkpoint_credentials(kit)
     headers = f"Authorization: Bearer {bearer}\nX-Player: {player}\n".encode("ascii")
     curl = Path(os.environ["SystemRoot"]) / "System32" / "curl.exe"
     return subprocess.run(
