@@ -1,0 +1,45 @@
+{
+  "ExternalData": [],
+  "SslType": "ObjectiveSettings",
+  "SslValue": {
+    "contestSettings": [],
+    "contractsSettings": [
+      {
+        "SslType": "ContractSettings",
+        "SslValue": {
+          "name": "yard_replica_restart",
+          "uiDesc": "Yard replica restart",
+          "description": "Deliver the marked pickup to the test delivery zone.",
+          "employer": "GarlicOil",
+          "stages": [
+            {
+              "truckDelivery": [
+                {
+                  "truckId": "yard_replica",
+                  "truckUiName": "Yard replica",
+                  "globalZoneDeliveryId": {
+                    "SslType": "ZoneGlobalIdentificator",
+                    "SslValue": {
+                      "globalZoneId": "level_sr_center_yard || yard_delivery"
+                    }
+                  },
+                  "alternativeRestartZoneId": {
+                    "SslType": "ZoneGlobalIdentificator",
+                    "SslValue": {
+                      "globalZoneId": "level_sr_center_yard || yard_restart_a"
+                    }
+                  },
+                  "afterStageFinished": "DO_NOTHING",
+                  "mustDestroyAfterSubstage": false
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "employer": [],
+    "name": "objectiveSettings",
+    "tasksSettings": []
+  }
+}

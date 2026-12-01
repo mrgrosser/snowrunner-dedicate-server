@@ -1,0 +1,5 @@
+<Zones>
+  <Zone Id="yard_restart_a" ShapeType="0" Org="(-3; 1)" LengthDiameter="0.8" Width="0.8" Height="2" />
+  <Zone Id="yard_restart_b" ShapeType="0" Org="(-2; 1)" LengthDiameter="0.8" Width="0.8" Height="2" />
+  <Zone Id="yard_delivery" ShapeType="0" Org="(0; -7)" LengthDiameter="3" Width="3" Height="2" />
+</Zones>
