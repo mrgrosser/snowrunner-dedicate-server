@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.20)
+project(SnowRunnerDedicatedLink LANGUAGES CXX)
+add_library(DedicatedLink SHARED sensor.cpp link.cpp)
+target_compile_features(DedicatedLink PRIVATE cxx_std_20)
+target_compile_definitions(DedicatedLink PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(DedicatedLink PRIVATE ws2_32 bcrypt)
+target_link_options(DedicatedLink PRIVATE /PDBALTPATH:%_PDB%)
+set_target_properties(DedicatedLink PROPERTIES SUFFIX ".asi" MSVC_RUNTIME_LIBRARY "MultiThreaded")
