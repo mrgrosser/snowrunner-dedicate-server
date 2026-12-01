@@ -1,5 +1,7 @@
 # Playable alpha
 
+**Live turn on Black River.** In a subsequent drive, both retail processes reported the same Black River runtime map in the same managed world. With the development client connected throughout, the native receiver recorded 113 distinct signed peer samples spanning the drive, turn and stop. The final position was 145.20 metres from the starting point. Net heading changed 149.29 degrees. The maximum source-sample gap in that window was 717 ms and the last 16 positions stayed within 1.42 mm. A private copy of the trajectory is available for receiver development. This verifies live one-way transport. Reciprocal driving, rendering a remote truck and shared physics each require separate acceptance.
+
 Both retail games joined expedition on Black River. The development game received over 1,900 signed peer samples. Its final receipt before disconnect remained within millimetres of the pre-drive reference. Docker subsequently measured a parked endpoint 44.22 m away with an approximately 80-degree heading change. The receiver missed the drive. Continuous receiver-side capture of a deliberate manoeuvre remains open.
 
 The original saved CK1500 anchor was about 550 m from the gaming client's reported live chassis. Version 0.2.1 requires a fresh disposable-slot save and two matching live chassis observations before registration. The existing private checkpoint is preserved. The updated server and verified Windows package are deployed.
