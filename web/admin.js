@@ -63,13 +63,15 @@ function render(s) {
     const pos = Array.isArray(p.position_mm) ? p.position_mm.map(x => (x/1000).toFixed(2)).join(", ") + " m" : "Unreported";
     const angle = p.heading_centideg == null ? "—" : (p.heading_centideg/100).toFixed(2) + "°";
     for (const cell of [p.player, (p.authenticated ? "Authenticated" : "Unverified") + "\n" + duration(p.duration_seconds),
-      stamp(p.last_heartbeat), value(p.client_version) + "\nSteam build " + value(p.steam_build), value(p.level) + "\n" + value(p.vehicle_model),
+      stamp(p.last_heartbeat), value(p.client_version) + "\nSteam build " + value(p.steam_build),
+      value(p.world ?? s.world) + "\n" + value(p.level),
+      value(p.vehicle_model) + "\n" + (p.vehicle_id || "No registered vehicle"),
       pos + "\n" + angle, stamp(p.last_telemetry)]) row.append(element("td", cell));
     rows.append(row);
   }
   if (!sessions.length) {
     const row = document.createElement("tr"), cell = element("td","No connected players.");
-    cell.colSpan = 7; row.append(cell); rows.append(row);
+    cell.colSpan = 8; row.append(cell); rows.append(row);
   }
   const packets = byId("packets"); packets.replaceChildren();
   for (const [label, group] of [["Connected",sessions],["Previous session",s.previous_sessions || []]]) {

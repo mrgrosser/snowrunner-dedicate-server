@@ -54,3 +54,13 @@ The generated certificate lasts 365 days and includes the public host chosen on 
 On initial deployment of an idle stack, `sh deployment/verify_restart.sh` creates a timestamped test world, verifies it via authenticated HTTPS, restarts the server and verifies its stored hour and revision again. Active players will briefly disconnect during this test.
 
 Use `docker compose ps` and `docker compose logs --tail 100 server` (or the authorized sudo equivalent) to inspect health, revision and startup errors. A healthy dashboard with no heartbeat usually calls for checking the UDP port, player enrollment, private routing and clock synchronization. Checkpoint TLS failures call for checking the configured address and the pinned certificate. If the game build is unsupported, consult the client diagnostics before applying any checkpoint. A fresh heartbeat without valid truck telemetry should leave the corresponding dashboard fields unknown.
+
+## Known-good Docker baseline
+
+The VM retains the baseline image as `snowrunner-baseline:poc-initial-real-client`. Its private snapshot directory contains a SQLite online backup, a configuration volume archive with enrollments and the original client kit, and checksums. Keep this directory private. To verify recovery without interrupting players, run the following on the VM.
+
+```sh
+sh deployment/rehearse-restore.sh snowrunner-baseline:poc-initial-real-client /private/path/to/snapshot
+```
+
+The rehearsal starts the old image against ephemeral copies with external networking disabled. It verifies TLS health, database integrity and graceful shutdown while the live deployment continues.

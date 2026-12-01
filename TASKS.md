@@ -1,8 +1,10 @@
-# Docker development queue
+# Playable alpha queue
 
-1. On the development PC use client 0.1.1 and its registered disposable campaign. Run campaign inspect, capture its CK1500 with campaign pose-capture, restart the server, drive/save/exit, inspect again, and run campaign pose-apply with the new map hash. Compare retail position and independent readback with the capture.
-2. The real-driver read-only Alaska relay test passed. Use this working transport as the input for the retail receiver.
-3. Exercise a validated game-owned movement action with the Docker command and measure both trucks after physics settles. Resume recorded playback once the one-metre test passes.
+1. Deploy and test authenticated player world selection and vehicle registration. Exercise the packaged Connect workflow against the selected world's actual map on a player-owned disposable slot.
+2. Capture a supported CK1500, drive, park, disconnect, restart Docker, then reconnect. Compare native saved identity, position and full orientation after reloading. Verify a stale client cannot replace the recovered checkpoint.
+3. Test two independently enrolled retail clients in that same world and map. Require successive fresh peer samples on both clients and changing coordinates for each driven truck.
+4. Route one metre of motion into an actual replica through a validated game-owned operation. Use independent position readback and verify the local truck stays stationary. Then reverse roles in live driving tests.
+5. Extend shared world fields only after independent retail verification of each field.
 
 ## Preserved Milestone 5A queue
 

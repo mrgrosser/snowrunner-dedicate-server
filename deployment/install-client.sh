@@ -19,7 +19,7 @@ try:
             sys.exit("Client digest differs")
     with zipfile.ZipFile(staging) as z:
         required = {"SnowRunnerClient.exe", "payload/dinput8.dll", "payload/DedicatedLink.asi"}
-        allowed = required | {"README.md","Setup.cmd","payload/files.json",
+        allowed = required | {"README.md","Setup.cmd","Connect.cmd","payload/files.json",
                               "licenses/PyInstaller.txt","licenses/Python.txt","licenses/Ultimate-ASI-Loader.txt"}
         names = set(z.namelist())
         if not required <= names <= allowed or len(names) != len(z.infolist()) or z.testzip():

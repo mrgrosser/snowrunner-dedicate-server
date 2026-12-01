@@ -1,5 +1,16 @@
 # Development roadmap
 
+## Playable alpha
+
+| Milestone | Retail exit criterion |
+|---|---|
+| A | Choose a world through the Windows client, load its local representation and send registered vehicle state. |
+| B | Recover the same parked vehicle and orientation after disconnect, Docker restart and reconnect. |
+| C | Two real games in the same world each receive the other driver's changing position. |
+| D | Render and update the actual remote truck in the running game. |
+| E | Drive in both directions with independent controls and verify parking, reconnect and restart recovery. |
+| F | Validate shared discoveries, mission progress, ownership, condition, configurations, cargo, trailers and garage contents individually in retail. |
+
 | Docker priority | Exit criterion |
 |---|---|
 | POC-1 | Healthy Linux container, network listeners and durable state across restart. |
