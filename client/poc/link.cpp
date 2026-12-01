@@ -48,7 +48,7 @@ struct Link {
     SOCKET socket = INVALID_SOCKET;
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     Bytes key{};
-    std::string player, world, vehicle;
+    std::string player, world, vehicle, observation_id;
     bool managed = false;
     long long clock_offset_ms = 0;
 
@@ -77,6 +77,9 @@ struct Link {
         auto session = get(L"session");
         auto scoped_key = get(L"udp_key");
         vehicle = get(L"vehicle");
+        observation_id = get(L"observation_id");
+        if (!observation_id.empty() && !std::regex_match(observation_id, std::regex("[0-9a-f]{32}")))
+            return false;
         managed = get(L"require_session") == "1" || !session.empty() || !scoped_key.empty();
         if (managed && !std::regex_match(session, std::regex("[0-9a-f]{32}"))) return false;
         if (!vehicle.empty() && !std::regex_match(vehicle, std::regex("[0-9a-f]{32}"))) return false;
@@ -199,6 +202,8 @@ void publish_status(const fs::path& dir, const Link* link, const std::string& le
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     if (!out) return;
     out << std::setprecision(10) << "{\"captured_at_ms\":" << now
+        << ",\"game_pid\":" << GetCurrentProcessId()
+        << ",\"observation_id\":\"" << (link && link->managed && accepted ? link->observation_id : "") << "\""
         << ",\"authenticated\":" << (accepted ? "true" : "false")
         << ",\"level\":\"" << level << "\",\"world\":\"" << (link ? link->world : "")
         << "\",\"player\":\"" << (link ? link->player : "") << "\",\"vehicle\":\""
@@ -286,7 +291,7 @@ DWORD WINAPI run(void*) {
                                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
                     if (accepted) {
                         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-                        link.request("SRM1", level, "0.2.0 unknown 26218478");
+                        link.request("SRM1", level, "0.2.1 unknown 26218478");
                     }
                 }
                 status = accepted ? "Authenticated map " + level : "No authenticated reply for configured world";
