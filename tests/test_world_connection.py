@@ -125,12 +125,16 @@ class WorldConnectionTest(unittest.TestCase):
         self.witness(conn, self.moved, position_m=[100,20,100], binding=2)
         self.assertEqual(self.revision, 1)
         self.assertIsNone(conn.active)
+        self.assertNotIn("verified_binding", conn.cfg)
+        self.assertNotIn("verified_pid", conn.cfg)
 
     def test_capture_reconnect_restores_position_and_orientation_with_backup(self):
         conn = self.connect()
         self.assertEqual(self.revision, 0)
         self.witness(conn)
         self.assertEqual(self.revision, 1)
+        self.assertEqual(conn.cfg["verified_pid"], "7")
+        self.assertEqual(conn.cfg["verified_binding"], "1")
         self.witness(conn,self.moved)
         self.assertEqual(self.revision, 2)
         self.assertEqual(self.checkpoint["orientation"], [0,0,1,0,1,0,-1,0,0])

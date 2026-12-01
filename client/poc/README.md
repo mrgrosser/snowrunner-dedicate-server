@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server Windows client 0.2.1
+# SnowRunner Dedicated Server Windows client 0.2.2
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
@@ -28,7 +28,7 @@ To reuse an **already designated disposable** test slot that predates registrati
 3. Choose **Diagnose**. It checks the authenticated HTTPS service, world and most recent vehicle checkpoint. It also shows the latest local extension status when available.
 4. Launch through Steam, or choose **Launch** for a compatibility and HTTPS check first. Once the retail game supplies a map name, the extension sends signed heartbeats. Drive a truck outside the garage on the designated map to transmit real position and heading. The dashboard refreshes independently. The client log records authenticated replies and telemetry acknowledgements.
 
-The extension reports the runtime map, extension version, supported Steam build, active truck chassis position and yaw. Vehicle model is reported as unknown until a verified identifier is available. A valid game reading and a matching signed world reply are required to send truck telemetry. Returning to the menu stops truck samples, and exiting the game lets the server's session lease expire. The authenticated server retains its latest vehicle checkpoint.
+The extension reports the runtime map, extension version, supported Steam build, active truck chassis position and yaw. With a compatible server and a verified saved truck, 0.2.2 also transmits the registered vehicle ID and the nine components of its orientation. The signed receiver records these in `native-state.json` as `peers[].vehicle` and `peers[].orientation`. Each consecutive group of three components is one local chassis axis expressed in world coordinates. Unregistered trucks and older clients still exchange position and yaw. Vehicle model is reported as unknown until a verified identifier is available. A valid game reading and a matching signed world reply are required to send truck telemetry. Returning to the menu stops truck samples, and exiting the game lets the server's session lease expire. The authenticated server retains its latest vehicle checkpoint.
 
 ### Disposable world
 

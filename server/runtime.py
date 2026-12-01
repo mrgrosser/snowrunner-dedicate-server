@@ -249,7 +249,7 @@ class Runtime:
             binding = self.world_api.selected.get(player,{})
             world = binding.get("world",self.world)
             endpoint = self.endpoint_for(world, bool(binding))
-            reply = endpoint.handle(data, now)
+            reply = endpoint.handle(data, now, binding)
             if reply is None:
                 self.rejected()
                 return
@@ -277,11 +277,11 @@ class Runtime:
                 model = fields[6].decode()
                 session.update(client_version=fields[5].decode(), vehicle_model=None if model == "unknown" else model,
                                steam_build=fields[7].decode() if len(fields) == 9 else None)
-            elif fields[5] == b"put" and fields[0] == b"SRP1":
+            elif fields[5] == b"put" and fields[0] in (b"SRP1",b"SRP2"):
                 x, y, z, heading = map(int, fields[6:10])
                 session.update(position_mm=[x, y, z], heading_centideg=heading, last_telemetry=now)
             with self.db:
-                if fields[0] == b"SRP1" and fields[5] == b"put":
+                if fields[0] in (b"SRP1",b"SRP2") and fields[5] == b"put":
                     self.db.execute("INSERT OR REPLACE INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",
                                     (world, self.private_owner(player,self.keys[player]), level, x, y, z, heading, now))
                 self.db.execute("INSERT OR REPLACE INTO session_diagnostics VALUES (?,?,?,?)",

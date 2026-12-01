@@ -144,3 +144,52 @@ class WorldAPITest(unittest.TestCase):
         self.assertNotIn("legacy",self.request("/peers",session=replacement,player="reader")["players"])
         self.runtime.select("second")
         self.assertEqual(send(a,"driver","SRW2","-1 0")[0],b"first")
+
+    def test_full_vehicle_transform_ownership_scope_and_legacy_readers(self):
+        a = self.request("/world-session",{"world":"first"})
+        b = self.request("/world-session",{"world":"first"},player="reader")
+        now = time.time()
+        def send(session, who, proto, args, *, level=None, age=0, nonce=None):
+            stamp = int(now if proto == "SRW2" else (now+age)*1000)
+            nonce = nonce or secrets.token_hex(16)
+            body = f"{proto} {who} {stamp} {nonce} {level or self.level} {args}".encode()
+            key = bytes.fromhex(session["udp_key"])
+            answer = self.runtime.packet(signed(key,body),now)
+            if answer is None:
+                return
+            unsigned = answer.rsplit(b" ",1)[0]
+            self.assertEqual(signed(key,unsigned),answer)
+            self.assertEqual(unsigned.split()[:2],[proto.encode(),nonce.encode()])
+            return unsigned.split()[2:]
+        for session, who in ((a,"driver"),(b,"reader")):
+            send(session,who,"SRW2","-1 0")
+        self.assertEqual(send(a,"driver","SRM1","0.2.1 unknown 26218478"),[b"ok"])
+        self.assertEqual(send(a,"driver","SRM1","0.2.2 unknown 26218478"),[b"ok",b"full_pose"])
+        vehicle = self.request("/vehicles/register",self.native,session=a)["vehicle"]
+        other = self.request("/vehicles/register",self.native,session=b,player="reader")["vehicle"]
+        basis = "1000000 0 0 0 866025 500000 0 -500000 866025"
+        def put(uid, rotation=basis):
+            return f"put 12000 50000 -10000 1350 {uid} {rotation}"
+        self.assertIsNone(send(a,"driver","SRP2",put(other)))
+        self.assertIsNone(send(a,"driver","SRP2",put(vehicle,basis.replace("-500000","500000"))))
+        self.assertIsNone(send(a,"driver","SRP2",put(vehicle),age=-4))
+        self.assertIsNone(send(a,"driver","SRP2",put(vehicle),level="level_other"))
+        nonce = secrets.token_hex(16)
+        self.assertEqual(send(a,"driver","SRP2",put(vehicle),nonce=nonce),[b"ok"])
+        self.assertIsNone(send(a,"driver","SRP2",put(vehicle),nonce=nonce))
+        full = send(b,"reader","SRP2","get driver")
+        self.assertEqual(full[1:],put(vehicle).encode().split()[1:])
+        self.assertEqual(send(b,"reader","SRP1","get driver"),full[:5])
+        now += 3
+        self.assertEqual(send(b,"reader","SRP2","get driver"),[b"empty"])
+        self.assertEqual(send(a,"driver","SRP2",put(vehicle)),[b"ok"])
+        now += .1
+        self.assertEqual(send(a,"driver","SRP1","put 0 0 0 0"),[b"ok"])
+        self.assertEqual(len(send(b,"reader","SRP2","get driver")),5)
+        now += .1
+        self.assertEqual(send(a,"driver","SRP2",put(vehicle)),[b"ok"])
+        self.request("/vehicles/unbind",{},session=a)
+        self.assertEqual(send(b,"reader","SRP2","get driver"),[b"empty"])
+        self.assertIsNone(send(a,"driver","SRP2",put(vehicle)))
+        self.request("/world-session",{"world":"second"},player="reader")
+        self.assertIsNone(send(b,"reader","SRP2","get driver"))

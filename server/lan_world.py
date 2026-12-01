@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import math
 from pathlib import Path
 import re
 import secrets
@@ -28,6 +29,13 @@ def change(db, world, level, hour):
                          "state": state})
 
 
+def valid_basis(values):
+    # Three local unit axes expressed in world coordinates, as rows.
+    a, b, c = values[:3], values[3:6], values[6:]
+    cross = [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
+    return all(abs(math.hypot(*row)-1) < .01 for row in (a,b,c)) and math.dist(cross,c) < .015
+
+
 class WorldEndpoint:
     def __init__(self, db, world, keys, report=True):
         self.db, self.world, self.keys = db, world, keys
@@ -36,10 +44,14 @@ class WorldEndpoint:
         self.live_poses = {}
         self.report = report
 
-    def motion(self, packet, now):
-        # Positions are millimetres, heading is hundredths of a degree.
-        # Each authenticated identity owns a single current driver pose.
-        match = re.fullmatch(rb"SRP1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) ((?:mod_)?level_[a-z0-9_]{1,64}) (peers|get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}) ([a-f0-9]{64})", packet)
+    def motion(self, packet, now, binding=None):
+        full = packet.startswith(b"SRP2 ")
+        if full and not binding:
+            return
+        action_pattern = (rb"get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4} [0-9a-f]{32}(?: -?[0-9]{1,7}){9}"
+                          if full else rb"peers|get [a-z0-9_-]{1,32}|put(?: -?[0-9]{1,9}){4}")
+        match = re.fullmatch(rb"SRP[12] ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) "
+                             rb"((?:mod_)?level_[a-z0-9_]{1,64}) (" + action_pattern + rb") ([a-f0-9]{64})", packet)
         if not match:
             return
         player, stamp, nonce, level, command = match.groups()[:5]
@@ -47,10 +59,16 @@ class WorldEndpoint:
         stamp = int(stamp)
         if not key or abs(stamp - now * 1000) > 2000 or not hmac.compare_digest(signed(key, packet.rsplit(b" ", 1)[0]), packet):
             return
+        if full and self.replay(player.decode(), nonce, now, now+4):
+            return
         action, *args = command.split()
         result = b"empty"
         if action == b"put":
-            x, y, z, heading = map(int, args)
+            if full:
+                if (args[4].decode() != binding.get("vehicle") or level.decode() != binding.get("vehicle_level")
+                        or not valid_basis([int(v)/1_000_000 for v in args[5:]])):
+                    return
+            x, y, z, heading = map(int, args[:4])
             if max(abs(x), abs(y), abs(z)) > 100000000 or abs(heading) > 18000:
                 return
             previous = self.live_poses.get(player)
@@ -65,10 +83,10 @@ class WorldEndpoint:
         else:
             pose = self.live_poses.get(args[0])
             if pose and pose[1] == level and abs(now * 1000 - pose[0]) <= 2000:
-                result = str(pose[0]).encode() + b" " + pose[2]
-        return signed(key, b"SRP1 " + nonce + b" " + result)
+                result = str(pose[0]).encode() + b" " + (pose[2] if full else b" ".join(pose[2].split()[:4]))
+        return signed(key, packet[:4] + b" " + nonce + b" " + result)
 
-    def handle(self, packet, now):
+    def handle(self, packet, now, binding=None):
         if packet.startswith(b"SRM1 "):
             match = re.fullmatch(rb"SRM1 ([a-z0-9_-]{1,32}) ([0-9]{13}) ([a-f0-9]{32}) (?:mod_)?level_[a-z0-9_]{1,64} [A-Za-z0-9_.-]{1,64} [A-Za-z0-9_.-]{1,64}(?: [0-9]{1,12})? [a-f0-9]{64}", packet)
             if not match or abs(int(match[2]) - now * 1000) > 2000:
@@ -79,9 +97,13 @@ class WorldEndpoint:
                 return
             if self.replay(player, match[3], now, now + 4):
                 return
-            return signed(key, b"SRM1 " + match[3] + b" ok")
-        if packet.startswith(b"SRP1 "):
-            return self.motion(packet, now)
+            version = packet.split()[5]
+            supports_capabilities = (re.fullmatch(rb"[0-9]{1,3}(?:\.[0-9]{1,3}){2}", version)
+                                     and tuple(map(int, version.split(b"."))) >= (0, 2, 2))
+            capability = b" full_pose" if binding and supports_capabilities else b""
+            return signed(key, b"SRM1 " + match[3] + b" ok" + capability)
+        if packet.startswith((b"SRP1 ", b"SRP2 ")):
+            return self.motion(packet, now, binding)
         match = re.fullmatch(rb"SRW[12] ([a-z0-9_-]{1,32}) (\d{10}) ([0-9a-f]{32}) ([a-zA-Z0-9_-]{1,128}) (-?\d{1,4}) (\d{1,12}) ([0-9a-f]{64})", packet)
         if not match:
             return

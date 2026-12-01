@@ -192,6 +192,8 @@ class Connection:
         if self.cfg.get("vehicle"):
             self.api("vehicles/unbind", {})
             self.cfg.pop("vehicle")
+            self.cfg.pop("verified_pid", None)
+            self.cfg.pop("verified_binding", None)
             write_config(self.home, self.cfg)
         self.active = self.cached = self.last_file_hash = None
 
@@ -334,6 +336,7 @@ class Connection:
                 return
             if self.state.get("identity") != identity:
                 self.archive_binding()
+            self.cfg.update(verified_pid=str(generation[0]), verified_binding=str(generation[1]))
             self.register(raw, identity)
             self.state["association_version"] = 1
             self.save()

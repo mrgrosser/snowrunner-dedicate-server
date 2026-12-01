@@ -14,5 +14,13 @@ int main() {
         peer_state::parse("1796140004000 1 2 3 4", now) || peer_state::parse("1796140000000 1 2 3 18001", now) ||
         peer_state::parse("1796140000000 1 2 -100000001 0", now) ||
         peer_state::parse("1796140000000 1 2 3 4 extra", now)) return EXIT_FAILURE;
+    const std::string head = "1796140000000 123 456 789 120 ";
+    const std::string id = "0123456789abcdef0123456789abcdef";
+    const std::string slope = " 1000000 0 0 0 866025 500000 0 -500000 866025";
+    auto full = peer_state::parse(head + id + slope, now, true);
+    if (!full || full->vehicle != id || full->orientation[5] != .5 ||
+        peer_state::parse(head + id + slope, now) || peer_state::parse(head + "foreign" + slope, now, true) ||
+        peer_state::parse(head + id + " 1000000 0 0 0 1000000 0 0 0 -1000000", now, true) ||
+        peer_state::parse(head + id + slope + " extra", now, true)) return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }

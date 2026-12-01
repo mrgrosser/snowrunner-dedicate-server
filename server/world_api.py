@@ -103,6 +103,8 @@ class WorldAPI:
             if path == "/vehicles/unbind":
                 fields(body, [])
                 self.selected[player].pop("vehicle", None)
+                self.selected[player].pop("vehicle_level", None)
+                r.endpoint_for(world, True).live_poses.pop(player.encode(), None)
                 if player in r.sessions:
                     r.sessions[player]["vehicle_id"] = None
                 return {"world":world}
@@ -134,7 +136,9 @@ class WorldAPI:
             (world,owner,identity)).fetchone()
         if (level,anchor) != (stored_level,stored_anchor):
             raise Conflict("Native vehicle binding changed")
-        self.selected[player]["vehicle"] = vehicle
+        if self.selected[player].get("vehicle") != vehicle:
+            r.endpoint_for(world, True).live_poses.pop(player.encode(), None)
+        self.selected[player].update(vehicle=vehicle, vehicle_level=level)
         if player in r.sessions:
             r.sessions[player]["vehicle_id"] = vehicle
         return vehicle

@@ -49,7 +49,8 @@ struct Link {
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     Bytes key{};
     std::string player, world, vehicle, observation_id;
-    bool managed = false;
+    bool managed = false, full_pose = false;
+    std::string verified_pid, verified_binding;
     long long clock_offset_ms = 0;
 
     ~Link() {
@@ -77,6 +78,8 @@ struct Link {
         auto session = get(L"session");
         auto scoped_key = get(L"udp_key");
         vehicle = get(L"vehicle");
+        verified_pid = get(L"verified_pid");
+        verified_binding = get(L"verified_binding");
         observation_id = get(L"observation_id");
         if (!observation_id.empty() && !std::regex_match(observation_id, std::regex("[0-9a-f]{32}")))
             return false;
@@ -167,13 +170,14 @@ struct Peers {
         }
         if (names.empty()) return;
         auto source = names[next++ % names.size()];
-        auto reply = link.request("SRP1", level, "get " + source);
+        auto reply = link.request(link.full_pose ? "SRP2" : "SRP1", level, "get " + source);
         auto wall = utc_ms();
-        auto sample = peer_state::parse(reply, wall + link.clock_offset_ms);
+        auto sample = peer_state::parse(reply, wall + link.clock_offset_ms, link.full_pose);
         if (!sample) { receipts.erase(source); return; }
         auto& receipt = receipts[source];
         if (sample->timestamp_ms > receipt.sample.timestamp_ms) {
-            if (receipt.updates && sample->pose != receipt.sample.pose) ++receipt.changes;
+            if (receipt.updates && (sample->pose != receipt.sample.pose ||
+                    sample->orientation != receipt.sample.orientation || sample->vehicle != receipt.sample.vehicle)) ++receipt.changes;
             receipt.sample = *sample;
             receipt.received_ms = wall;
             ++receipt.updates;
@@ -224,7 +228,12 @@ void publish_status(const fs::path& dir, const Link* link, const std::string& le
             << ",\"received_at_ms\":" << receipt.received_ms << ",\"updates\":" << receipt.updates
             << ",\"changes\":" << receipt.changes << ",\"position_mm\":["
             << receipt.sample.pose[0] << ',' << receipt.sample.pose[1] << ',' << receipt.sample.pose[2]
-            << "],\"heading_centideg\":" << receipt.sample.pose[3] << '}';
+            << "],\"heading_centideg\":" << receipt.sample.pose[3];
+        if (!receipt.sample.vehicle.empty()) {
+            out << ",\"vehicle\":\"" << receipt.sample.vehicle << "\",\"orientation\":";
+            json_array(out, receipt.sample.orientation);
+        }
+        out << '}';
     }
     out << "]}";
     out.close();
@@ -291,7 +300,8 @@ DWORD WINAPI run(void*) {
                                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
                     if (accepted) {
                         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-                        link.request("SRM1", level, "0.2.1 unknown 26218478");
+                        auto capabilities = link.request("SRM1", level, "0.2.2 unknown 26218478");
+                        link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
                     }
                 }
                 status = accepted ? "Authenticated map " + level : "No authenticated reply for configured world";
@@ -300,7 +310,15 @@ DWORD WINAPI run(void*) {
                     if (pose && sensor.level() == level) {
                         std::string fields = "put";
                         for (auto v : pose->wire) fields += " " + std::to_string(v);
-                        status += link.request("SRP1", level, fields) == "ok" ?
+                        const bool identified = link.full_pose && !link.vehicle.empty() &&
+                            link.verified_pid == std::to_string(GetCurrentProcessId()) &&
+                            link.verified_binding == std::to_string(pose->binding);
+                        if (identified) {
+                            fields += " " + link.vehicle;
+                            for (double axis : pose->orientation)
+                                fields += " " + std::to_string(std::llround(axis * 1000000));
+                        }
+                        status += link.request(identified ? "SRP2" : "SRP1", level, fields) == "ok" ?
                             " | truck telemetry acknowledged" : " | truck telemetry unacknowledged";
                     } else pose.reset();
                     if (link.managed && sensor.level() == level) peers.update(link, level, dir);
