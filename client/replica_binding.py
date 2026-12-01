@@ -62,6 +62,66 @@ def survey(reader, rtti):
               f"distance={math.dist(local_position, position):.3f} m action_world={world_state}")
 
 
+def watch_yard(reader, rtti, baseline, seconds):
+    """Measure the two existing chassis. A positive result is positional evidence only."""
+    from yard_readback import measure
+
+    process = reader.P
+    control, selected, trucks = enumerate_trucks(reader, rtti)
+    player, = [row for row in trucks if row[1] == selected]
+    targets = [row for row in trucks if row[1] != selected
+               and math.dist(row[0], baseline) <= 0.25]
+    if len(targets) != 1:
+        raise RuntimeError("Expected one non-player chassis at the supplied yard baseline")
+    target = targets[0]
+    if math.dist(player[0], target[0]) < 3:
+        raise RuntimeError("Insufficient separation between the trucks")
+    bindings = []
+    for _, truck, action, listener, chassis in (player, target):
+        world = process.u64(action + 16)
+        if not world or rtti.class_name(process, world) != ".?AVhkpWorld@@":
+            raise RuntimeError("Both trucks require an active physics world")
+        bindings.append((truck, action, listener, chassis, world))
+    if bindings[0][-1] != bindings[1][-1]:
+        raise RuntimeError("Trucks belong to different physics worlds")
+
+    def sample():
+        if process.u64(reader.slot) != control or process.u64(control + 8) != selected:
+            raise RuntimeError("Player binding changed during observation")
+        result = []
+        for truck, action, listener, chassis, world in bindings:
+            if (process.u64(truck + 1488) != chassis or process.u64(truck + 104) != action
+                    or process.u64(truck + 112) != listener or process.u64(listener + 8) != action
+                    or process.u64(action + 48) != truck or process.u64(action + 16) != world):
+                raise RuntimeError("Chassis binding changed during observation")
+            coords = process.f32(chassis + 0x1a0, 3)
+            if coords is None or not all(map(math.isfinite, coords)):
+                raise RuntimeError("Invalid live chassis coordinates")
+            result.append(tuple(map(float, coords)))
+        return result
+
+    def samples(duration):
+        start = time.monotonic()
+        while True:
+            positions = sample()
+            now = time.monotonic() - start
+            yield now, *positions
+            if now >= duration:
+                break
+            time.sleep(0.05)
+
+    rest = list(samples(1))
+    for _, observed_player, observed_target in rest:
+        if max(math.dist(observed_player, rest[0][1]),
+               math.dist(observed_target, rest[0][2])) > 0.02:
+            raise RuntimeError("Starting trucks did not settle")
+    _, start_player, start_target = rest[-1]
+    print(f"Observer armed: player={start_player} replica={start_target}", flush=True)
+    result = measure(start_player, start_target, samples(seconds))
+    print(result, flush=True)
+    return result["position_check"]
+
+
 def locate(reader, rtti, point, radius, *, watch_replay=None):
     process = reader.P
     control, selected, trucks = enumerate_trucks(reader, rtti)
@@ -127,14 +187,19 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--point", nargs=3, type=float)
     mode.add_argument("--survey", action="store_true", help="List parked trucks and action-world membership")
+    mode.add_argument("--watch-yard", nargs=3, type=float, metavar=("X", "Y", "Z"),
+                      help="Observe a one-metre +X move from this replica baseline")
+    parser.add_argument("--seconds", type=float, default=10, help="Yard observation window (3–120 seconds)")
     parser.add_argument("--radius", type=float, default=2)
     parser.add_argument("--watch-alaska-replay", type=Path,
                         help="Measure this truck while the authenticated Alaska reference replay runs")
     args = parser.parse_args()
-    if args.survey and args.watch_alaska_replay:
+    if not args.point and args.watch_alaska_replay:
         parser.error("Replay measurement requires --point")
     if not 0 < args.radius <= 8 or not all(map(math.isfinite, args.point or ())):
         parser.error("Expected a finite point and a radius of at most eight metres")
+    if not 3 <= args.seconds <= 120 or not all(map(math.isfinite, args.watch_yard or ())):
+        parser.error("Expected finite yard coordinates and an observation window of 3–120 seconds")
     sys.path.insert(0, str(args.reader_dir.resolve()))
     import paths
     import rtti
@@ -149,6 +214,10 @@ def main():
             raise RuntimeError(reader.status)
         if args.survey:
             survey(reader, rtti)
+            return
+        if args.watch_yard:
+            if not watch_yard(reader, rtti, args.watch_yard, args.seconds):
+                raise SystemExit(1)
             return
         distance = locate(reader, rtti, args.point, args.radius, watch_replay=args.watch_alaska_replay)
         print(f"One truck other than the local player's matched within {distance:.3f} m "
