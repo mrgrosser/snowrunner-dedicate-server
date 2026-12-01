@@ -34,6 +34,10 @@ Appearance of a marker would establish literal inclusion or retention. Proving a
 
 **Scope of the control.** The editor references contain model placement records in 676 XML files. Their observed attributes were `Brand`, `Tag`, physics freezing and shadow settings. Of 5,003 retail model class XML files, 4,999 parsed as XML fragments. All 154 recorded parent references resolved to a model class in the collection. The three included template libraries were `models`, `plants` and `environment`. None named the blueprint property. The parsed classes defined 165 `OnSubsetActivateEvent` elements with sound or particle effects, and 5,046 `AnimEvent` elements with fade, sound or particle effects. A separate literal check covered the four XML fragment parse failures. No class with either event named a blueprint, actor property or `.prop` resource. These results establish a real model-state association in the shipped data. Applying it to a truck transform still requires an actor-property binding and a game-owned trigger.
 
+### Black River actor check
+
+Static inspection of the installed retail objective cache and Black River scene found exactly one Chevrolet CK1500 delivery target among the deliveries referencing this map: `FARMER_TRUCK_02` at the farm delivery zone. This stage specifies no alternate restart zone. The named truck belongs to the stock objective. Reusing it would couple the test to local mission state and would not identify the remote player's truck. Keep the separately authored replica as the target for the one-metre trial.
+
 ## Reproduce the disposable yard restart test
 
 ### Stock objective and scene controls

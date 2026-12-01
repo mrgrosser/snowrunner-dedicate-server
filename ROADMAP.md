@@ -9,7 +9,7 @@
 | C | Two real games in the same world each receive the other driver's changing position. |
 | D | Render and update the actual remote truck in the running game. |
 | E | Drive in both directions with independent controls and verify parking, reconnect and restart recovery. |
-| F | Validate shared discoveries, mission progress, ownership, condition, configurations, cargo, trailers and garage contents individually in retail. |
+| F | Verify synchronized day/night time on both retail clients during play and after reconnect. Validate shared discoveries, mission progress, ownership, condition, configurations, cargo, trailers and garage contents individually in retail. |
 
 | Docker priority | Exit criterion |
 |---|---|

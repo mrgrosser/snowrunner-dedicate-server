@@ -4,7 +4,7 @@
 2. Capture a supported CK1500, drive, park, disconnect, restart Docker, then reconnect. Compare native saved identity, position and full orientation after reloading. Verify a stale client cannot replace the recovered checkpoint.
 3. Test two independently enrolled retail clients in that same world and map. Require successive fresh peer samples on both clients and changing coordinates for each driven truck.
 4. Route one metre of motion into an actual replica through a validated game-owned operation. Use independent position readback and verify the local truck stays stationary. Then reverse roles in live driving tests.
-5. Extend shared world fields only after independent retail verification of each field.
+5. Synchronize the day/night clock across connected players. Start the two disposable campaigns at different local hours, join the same server world, and compare the in-game map clocks through a day/night transition and after reconnect. Record the observed clock difference on both PCs. Vehicle replication remains the current priority.
 
 ## Preserved Milestone 5A queue
 
