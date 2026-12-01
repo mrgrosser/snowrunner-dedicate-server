@@ -131,5 +131,13 @@ class WorldAPITest(unittest.TestCase):
         self.assertEqual(send(replacement,"reader","SRP1","peers"),[b"peers",b"driver"])
         self.assertEqual(send(replacement,"reader","SRP1","get driver")[1:],[b"1",b"2",b"3",b"4"])
         self.assertEqual(self.request("/peers",session=replacement,player="reader")["players"],["driver"])
+        legacy = self.runtime.enroll("legacy")
+        self.keys["legacy"] = bytes.fromhex(legacy["key"])
+        legacy_session = {"udp_key":legacy["key"]}
+        self.assertEqual(send(legacy_session,"legacy","SRW2","-1 0")[0],b"first")
+        self.assertEqual(send(legacy_session,"legacy","SRP1","put 4 3 2 1"),[b"ok"])
+        self.assertEqual(send(legacy_session,"legacy","SRP1","get driver"),[b"empty"])
+        self.assertEqual(send(replacement,"reader","SRP1","get legacy"),[b"empty"])
+        self.assertNotIn("legacy",self.request("/peers",session=replacement,player="reader")["players"])
         self.runtime.select("second")
         self.assertEqual(send(a,"driver","SRW2","-1 0")[0],b"first")

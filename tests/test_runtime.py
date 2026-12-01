@@ -49,6 +49,23 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(self.runtime.packet(self.message("SRP1", "put", 1, 2, 3, 4, now=int(server_ms)/1000), server_now))
         self.assertEqual(self.runtime.last_pose("first", "guest")["position_mm"], [1, 2, 3])
 
+    def test_upgrade_preserves_preexisting_enrollment_private_records(self):
+        # Recreate the on-disk version before enrollment-scoped private records.
+        with self.runtime.db:
+            self.runtime.db.execute("DROP TABLE legacy_record_owners")
+            self.runtime.db.execute("INSERT INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",
+                                    ("first", "guest", self.level, 100, 200, 300, 450, time.time()))
+        self.runtime.db.close()
+        self.runtime = Runtime(self.cfg)
+        self.assertEqual(self.runtime.private_owner("guest",self.key),"guest")
+        self.assertEqual(self.runtime.last_pose("first","guest")["position_mm"], [100,200,300])
+        self.runtime.revoke("guest")
+        replacement = bytes.fromhex(self.runtime.enroll("guest")["key"])
+        self.runtime.db.close()
+        self.runtime = Runtime(self.cfg)
+        self.assertNotEqual(self.runtime.private_owner("guest",replacement),"guest")
+        self.assertIsNone(self.runtime.last_pose("first","guest"))
+
     def test_lease_auth_and_metadata(self):
         now = time.time()
         meta = self.message("SRM1", "0.1.0", "unknown", 123456, now=now)
@@ -156,6 +173,17 @@ class RuntimeTest(unittest.TestCase):
                 self.assertEqual((status, json.loads(body)["world"]), (200,"second"))
                 self.assertEqual(json.loads(request(self.cfg.https, path, scoped)[1])["world"], "second")
                 self.assertNotIn("world", json.loads(request(self.cfg.https, path, player_auth)[1]))
+            self.runtime.revoke("guest")
+            new_key = bytes.fromhex(self.runtime.enroll("guest")["key"])
+            replacement = {"X-Player":"guest", "Authorization":"Bearer "+hmac.digest(
+                new_key,b"checkpoint-v1",hashlib.sha256).hex()}
+            for path in ("/pose", "/parking"):
+                self.assertEqual(request(self.cfg.https,path,replacement)[0],404)
+                self.assertEqual(request(self.cfg.https,path,player_auth)[0],403)
+            self.assertIn("US_01_01_W3",json.loads(request(self.cfg.https,"/discovery",replacement)[1])["towers"])
+            self.runtime.select("first")
+            self.assertIsNone(json.loads(request(self.cfg.https,"/vehicle-checkpoint",replacement)[1])["telemetry"])
+            self.runtime.select("second")
         finally:
             stop.set()
             worker.join(5)
@@ -168,14 +196,12 @@ class RuntimeTest(unittest.TestCase):
         self.runtime.select("first")
         stats = self.runtime.metrics()
         self.assertEqual(stats["world_revision"], 1)
-        self.assertEqual({p["player"] for p in stats["previous_sessions"]}, {"guest","observer"})
+        self.assertEqual({p["player"] for p in stats["previous_sessions"]}, {"observer"})
         activity, = stats["checkpoint_activity"]
-        self.assertEqual((activity["player"], activity["method"], activity["endpoint"], activity["response_count"]),
-                         ("guest", "GET", "/vehicle-checkpoint", 1))
-        self.assertGreater(activity["last_response_at"], 0)
+        self.assertEqual((activity["player"],activity["response_count"]), ("guest",1))
         self.runtime.revoke("guest")
         self.runtime.enroll("guest")
         self.assertEqual(self.runtime.metrics()["checkpoint_activity"], [])
         self.assertEqual([p["player"] for p in self.runtime.metrics()["previous_sessions"]], ["observer"])
-        self.assertEqual(self.runtime.last_pose("first", "guest")["position_mm"], [1000, 2000, -3000])
+        self.assertIsNone(self.runtime.last_pose("first", "guest"))
         self.assertNotEqual(self.runtime.credential("guest"), self.key)

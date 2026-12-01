@@ -114,11 +114,18 @@ class Runtime:
         self.db.execute("PRAGMA journal_mode=WAL")
         migrate(self.db)
         with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("CREATE TABLE IF NOT EXISTS runtime_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
             self.db.execute("CREATE TABLE IF NOT EXISTS runtime_events (id INTEGER PRIMARY KEY, stamp REAL, event TEXT)")
             self.db.execute("""CREATE TABLE IF NOT EXISTS vehicle_telemetry
                 (world TEXT, player TEXT, level TEXT, x INTEGER, y INTEGER, z INTEGER, heading INTEGER,
                 stamp REAL, PRIMARY KEY(world,player))""")
+            # Older records used the display name. Bind those names once, to the
+            # enrollment present at migration. New credentials get a distinct namespace.
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_record_owners'").fetchone() is None:
+                self.db.execute("CREATE TABLE legacy_record_owners (player TEXT PRIMARY KEY, enrollment TEXT NOT NULL)")
+                self.db.executemany("INSERT INTO legacy_record_owners VALUES (?,?)",
+                                    [(name, self.enrollment(name)) for name in self.keys])
             self.db.execute("""CREATE TABLE IF NOT EXISTS session_diagnostics
                 (world TEXT, player TEXT, enrollment TEXT NOT NULL, summary TEXT NOT NULL,
                  PRIMARY KEY(world,player))""")
@@ -128,6 +135,7 @@ class Runtime:
                  PRIMARY KEY(world,player))""")
             self.db.execute("INSERT OR IGNORE INTO runtime_settings VALUES ('selected_world',?)", (cfg.world,))
         self.world = self.db.execute("SELECT value FROM runtime_settings WHERE name='selected_world'").fetchone()[0]
+        self.legacy_owners = dict(self.db.execute("SELECT player,enrollment FROM legacy_record_owners"))
         if "error" in self.read_world():
             result = change(self.db, self.world, "level_us_01_01", 12)
             if "error" in result:
@@ -136,10 +144,11 @@ class Runtime:
         self.endpoints = {}
         self.world_api = WorldAPI(self)
 
-    def endpoint_for(self, world):
-        if world not in self.endpoints:
-            self.endpoints[world] = WorldEndpoint(self.db, world, self.wire_keys, report=False)
-        return self.endpoints[world]
+    def endpoint_for(self, world, managed):
+        pool = (world, managed)
+        if pool not in self.endpoints:
+            self.endpoints[pool] = WorldEndpoint(self.db, world, self.wire_keys, report=False)
+        return self.endpoints[pool]
 
     def read_world(self):
         return dispatch(self.db, {"op": "get", "world": self.world})
@@ -178,7 +187,7 @@ class Runtime:
     def forget_session(self, player):
         session = self.sessions.pop(player, None)
         if session:
-            endpoint = self.endpoint_for(session["world"])
+            endpoint = self.endpoint_for(session["world"], session["managed"])
             endpoint.live_poses.pop(player.encode(), None)
             endpoint.last_report.pop(player, None)
 
@@ -239,14 +248,14 @@ class Runtime:
                 return
             binding = self.world_api.selected.get(player,{})
             world = binding.get("world",self.world)
-            endpoint = self.endpoint_for(world)
+            endpoint = self.endpoint_for(world, bool(binding))
             reply = endpoint.handle(data, now)
             if reply is None:
                 self.rejected()
                 return
             level = fields[4].decode("ascii")
             if player not in self.sessions:
-                self.sessions[player] = dict(player=player, world=world, vehicle_id=binding.get("vehicle"),
+                self.sessions[player] = dict(player=player, world=world, managed=bool(binding), vehicle_id=binding.get("vehicle"),
                     authenticated=True, connected_at=now,
                     last_heartbeat=now, level=level, client_version=None, vehicle_model=None,
                     steam_build=None, position_mm=None, heading_centideg=None, last_telemetry=None,
@@ -274,7 +283,7 @@ class Runtime:
             with self.db:
                 if fields[0] == b"SRP1" and fields[5] == b"put":
                     self.db.execute("INSERT OR REPLACE INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",
-                                    (world, player, level, x, y, z, heading, now))
+                                    (world, self.private_owner(player,self.keys[player]), level, x, y, z, heading, now))
                 self.db.execute("INSERT OR REPLACE INTO session_diagnostics VALUES (?,?,?,?)",
                                 (world, player, self.enrollment(player), json.dumps(session)))
             return reply
@@ -282,6 +291,13 @@ class Runtime:
     def enrollment(self, player):
         key = self.keys.get(player)
         return hashlib.sha256(key).hexdigest() if key is not None else None
+
+    def private_owner(self, player, key):
+        with self.lock:
+            if key is None or self.keys.get(player) != key:
+                raise PermissionError("Enrollment changed")
+            owner = self.enrollment(player)
+            return player if self.legacy_owners.get(player) == owner else owner
 
     def checkpoint_sent(self, world, player, key, method, endpoint):
         with self.lock, self.db:
@@ -296,8 +312,14 @@ class Runtime:
 
     def last_pose(self, world, player):
         with self.lock:
+            if player not in self.keys:
+                return None
+            return self.stored_pose(world, self.private_owner(player,self.keys[player]))
+
+    def stored_pose(self, world, owner):
+        with self.lock:
             row = self.db.execute("SELECT level,x,y,z,heading,stamp FROM vehicle_telemetry WHERE world=? AND player=?",
-                                  (world, player)).fetchone()
+                                  (world, owner)).fetchone()
             if row:
                 return dict(level=row[0], position_mm=list(row[1:4]), heading_centideg=row[4], recorded_at=row[5])
 
@@ -333,8 +355,8 @@ def serve(runtime, stop, bind="0.0.0.0"):
         sock.bind((bind, cfg.udp))
         sock.settimeout(0.5)
         http = stack.enter_context(checkpoint.make_checkpoint_server(bind, cfg.https, cfg.data, current,
-            runtime.credential, cfg.config, last_pose=runtime.last_pose, auth_error=runtime.rejected,
-            response_sent=runtime.checkpoint_sent, world_api=runtime.world_api))
+            runtime.credential, cfg.config, last_pose=runtime.stored_pose, auth_error=runtime.rejected,
+            response_sent=runtime.checkpoint_sent, world_api=runtime.world_api, private_owner=runtime.private_owner))
         ui = stack.enter_context(admin.make_server(bind, cfg.admin_port, current, runtime.db_path, cfg.token,
             runtime.metrics, cert_file=cfg.config / "host.pem", key_file=cfg.config / "tls.key",
             backup_dir=cfg.data / "backups", disconnect=runtime.disconnect, settings={

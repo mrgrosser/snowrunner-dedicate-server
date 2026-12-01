@@ -99,7 +99,7 @@ class WorldAPI:
             if path == "/peers":
                 r.expire(time.time())
                 return {"world":world,"players":sorted(p for p,s in r.sessions.items()
-                        if p != player and s["world"] == world)}
+                        if p != player and s["world"] == world and s["managed"])}
             owner = r.enrollment(player)
             if path == "/vehicles/register":
                 vehicle = self.register(world, owner, player, body)

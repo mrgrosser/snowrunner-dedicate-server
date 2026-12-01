@@ -117,7 +117,7 @@ def manifest(directory, world):
 
 
 def make_checkpoint_server(host, port, directory, active_world, credential, cert_dir, *, last_pose=None,
-                           auth_error=None, response_sent=None, world_api=None):
+                           auth_error=None, response_sent=None, world_api=None, private_owner=None):
     from world_api import Conflict, ROUTES, StaleSession
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert_dir / "host.pem", cert_dir / "tls.key")
@@ -134,6 +134,11 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 self.send_error(403)
                 return False
             self.authorized_key = key
+            try:
+                self.owner = private_owner(player,key) if private_owner else player
+            except PermissionError:
+                self.send_error(403)
+                return False
             self.world = active_world()
             sessions = self.headers.get_all("X-Session")
             catalog = world_api is not None and self.path == "/worlds" and self.command == "GET"
@@ -207,7 +212,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             elif self.path == "/vehicle-checkpoint" and last_pose is not None:
                 player = self.headers["X-Player"]
                 self.reply(json.dumps({"world": world, "player": player,
-                                       "telemetry": last_pose(world, player)}).encode())
+                                       "telemetry": last_pose(world, self.owner)}).encode())
             elif self.path == "/yard-move":
                 binding = self.headers.get("X-Yard-Binding", "")
                 if (not re.fullmatch("[0-9a-f]{32}", binding)
@@ -224,7 +229,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 with closing(sqlite3.connect(directory / "world.sqlite")) as db:
                     record = dispatch(db, {"op": "get", "world": world})
                 field = "pose_targets" if self.path == "/pose" else "parking_targets"
-                target = record["state"].get(field, {}).get(self.headers["X-Player"])
+                target = record["state"].get(field, {}).get(self.owner)
                 if target is None:
                     self.send_error(404)
                     return
@@ -255,7 +260,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 body = self.rfile.read(length).decode("ascii")
                 with closing(sqlite3.connect(directory / "world.sqlite")) as db:
                     if self.path in ("/parking", "/pose"):
-                        revision = reserve_parking(db, world, self.headers["X-Player"], json.loads(body), self.path == "/pose")
+                        revision = reserve_parking(db, world, self.owner, json.loads(body), self.path == "/pose")
                     else:
                         revision = discover(db, world, body)
             except ValueError:
