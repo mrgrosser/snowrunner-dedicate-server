@@ -35,6 +35,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--zip", type=Path, required=True)
     p.add_argument("--licensed-exe", type=Path, required=True)
+    p.add_argument("--transport-fixture", type=Path, required=True,
+                   help="Release build of the native transport test executable")
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -110,6 +112,8 @@ def main():
             assert "testing" in client("worlds")
             join = ("connect", "--world", "testing", "--remote", remote, "--slot", 4, "--prepare-only")
             client(*join)
+            from verify_transport import run as verify_transport
+            verify_transport(a.transport_fixture.resolve(strict=True),root,runtime)
             home = root/"profile/SnowRunnerDedicatedPOC"
             player = settings(home)
             binding = request(home, player, "world-session", json.dumps({"world":"testing"}), scoped=False)

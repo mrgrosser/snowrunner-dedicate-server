@@ -239,6 +239,41 @@ void publish_status(const fs::path& dir, const Link* link, const std::string& le
     out.close();
     if (out) MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
+bool heartbeat(Link& link, const std::string& level) {
+    auto start_wall = utc_ms();
+    auto start_tick = GetTickCount64();
+    auto ack = link.request("SRW2", level, "-1 0");
+    auto elapsed = GetTickCount64() - start_tick;
+    std::istringstream input(ack);
+    std::string world, target, extra;
+    long long revision, remote_ms;
+    int hour;
+    const bool accepted = (input >> world >> target >> revision >> hour >> remote_ms) && !(input >> extra) &&
+               world == link.world && revision >= 0 && 0 <= hour && hour < 24 &&
+               elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
+    if (accepted) {
+        link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
+        auto capabilities = link.request("SRM1", level, "0.2.2 unknown 26218478");
+        link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
+    }
+    return accepted;
+}
+
+bool send_pose(Link& link, const std::string& level, const ChassisPose& pose) {
+    std::string fields = "put";
+    for (auto v : pose.wire) fields += " " + std::to_string(v);
+    const bool identified = link.full_pose && !link.vehicle.empty() &&
+        link.verified_pid == std::to_string(GetCurrentProcessId()) &&
+        link.verified_binding == std::to_string(pose.binding);
+    if (identified) {
+        fields += " " + link.vehicle;
+        for (double axis : pose.orientation)
+            fields += " " + std::to_string(std::llround(axis * 1000000));
+    }
+    return link.request(identified ? "SRP2" : "SRP1", level, fields) == "ok";
+}
+
+#ifndef SNOWRUNNER_TRANSPORT_FIXTURE
 DWORD WINAPI run(void*) {
     try {
         wchar_t path[32768]{};
@@ -287,38 +322,13 @@ DWORD WINAPI run(void*) {
                     if (level != accepted_level) peers = {};
                     next_heartbeat = GetTickCount64() + 1500;
                     accepted_level = level;
-                    auto start_wall = utc_ms();
-                    auto start_tick = GetTickCount64();
-                    auto ack = link.request("SRW2", level, "-1 0");
-                    auto elapsed = GetTickCount64() - start_tick;
-                    std::istringstream input(ack);
-                    std::string world, target, extra;
-                    long long revision, remote_ms;
-                    int hour;
-                    accepted = (input >> world >> target >> revision >> hour >> remote_ms) && !(input >> extra) &&
-                               world == link.world && revision >= 0 && 0 <= hour && hour < 24 &&
-                               elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
-                    if (accepted) {
-                        link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-                        auto capabilities = link.request("SRM1", level, "0.2.2 unknown 26218478");
-                        link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
-                    }
+                    accepted = heartbeat(link, level);
                 }
                 status = accepted ? "Authenticated map " + level : "No authenticated reply for configured world";
                 if (accepted && !level.starts_with("level_main_menu")) {
                     pose = sensor.pose();
                     if (pose && sensor.level() == level) {
-                        std::string fields = "put";
-                        for (auto v : pose->wire) fields += " " + std::to_string(v);
-                        const bool identified = link.full_pose && !link.vehicle.empty() &&
-                            link.verified_pid == std::to_string(GetCurrentProcessId()) &&
-                            link.verified_binding == std::to_string(pose->binding);
-                        if (identified) {
-                            fields += " " + link.vehicle;
-                            for (double axis : pose->orientation)
-                                fields += " " + std::to_string(std::llround(axis * 1000000));
-                        }
-                        status += link.request(identified ? "SRP2" : "SRP1", level, fields) == "ok" ?
+                        status += send_pose(link, level, *pose) ?
                             " | truck telemetry acknowledged" : " | truck telemetry unacknowledged";
                     } else pose.reset();
                     if (link.managed && sensor.level() == level) peers.update(link, level, dir);
@@ -334,8 +344,10 @@ DWORD WINAPI run(void*) {
         }
     } catch (...) { return 0; }
 }
+#endif
 }
 
+#ifndef SNOWRUNNER_TRANSPORT_FIXTURE
 BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(module);
@@ -345,3 +357,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID) {
     }
     return TRUE;
 }
+
+#else
+#include "transport_fixture.inc"
+#endif

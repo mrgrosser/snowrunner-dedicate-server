@@ -1,3 +1,9 @@
+# Resume here
+
+Launch the installed SnowRunner map editor with its own `BinEditor` directory as the working directory. Confirm the shader cache and textures load, then open the private `level_sr_stock_yard.xml` and select Zone Settings from the map toolbar. Serialize the replica truck delivery and restart zone, compare the output with the failed hand-authored fixture, and verify a private staged package before a retail test. See [blueprint authoring](docs/blueprint-authoring.md). No additional driver recording is needed for this step.
+
+Production runs server revision `cd47872` and publishes client 0.2.1. Client 0.2.2 is staged locally. Its native loopback transport test passed; run the complete packaged installation smoke test when the development game can be closed. Keep the stable release available through that acceptance.
+
 # Playable alpha queue
 
 1. The licensed development PC passed world selection, slot load and vehicle registration on Black River. Both clients joined expedition on Black River. The development receiver captured the complete 145.20 m drive and 149.29-degree turn. Keep this receiver connected; use the privately retained drive for replay. Validate the 0.2.1 truck association on a fresh autosave before restoring.

@@ -54,6 +54,8 @@ The installed editor schema represents the contract list as a collection, the st
 
 ### Prepare the yard
 
+A private source copy is ready as `Media/prebuild/level_sr_stock_yard.xml` and `Media/prebuild/level_sr_stock_yard/` (182 files in the directory). The managed launch of the map editor reported missing shader cache, effects and an environment texture during startup. Launching the Zone Settings executable alone briefly opened a window and exited without a map. The private copy has no serialized contract or staged package from this attempt. Resume by opening the stock map editor from its installed BinEditor directory, confirming that its assets load, opening the private source XML, and launching Zone Settings from its toolbar.
+
 The SnowRunner truck delivery stage accepts a named truck, a delivery zone and an alternate restart zone. The publisher describes restarting as spawning the truck in the alternate zone. Continuity of the original live chassis therefore needs a separate measurement. The stock objective cache confirms the global zone name format `level_name || local_id` and the employer `GarlicOil`. [Truck delivery stage](https://expeditions-guides.saber.games/map_modding/creating_a_map/objectives/objectives_in_snowrunner/stages/truck_delivery/) · [Objective editing and error log](https://expeditions-guides.saber.games/map_modding/creating_a_map/objectives/objectives_overview/)
 
 The existing centred yard has `yard_replica` at authored X = −4 and `yard_player` at X = +4. Both are at Z = 1. The fixture places the first restart at X = −3 and reserves X = −2 for a possible second move. One contract owns the replica. Its delivery target at (0, −7) remains clear of both parked trucks. The test never requires completing the delivery.

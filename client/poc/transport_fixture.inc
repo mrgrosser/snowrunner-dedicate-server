@@ -1,0 +1,35 @@
+// Test-only console entry point for the production wire client. No game or sensor is loaded.
+#include <iostream>
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 2) return 1;
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2,2), &data)) return 1;
+    const fs::path dir(argv[1]);
+    Link link;
+    Peers peers;
+    const std::string level = "level_us_01_01";
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::istringstream input(line);
+        std::string command;
+        input >> command;
+        bool ok = false;
+        if (command == "connect") {
+            ok = link.open(dir) && heartbeat(link, level) && link.full_pose;
+        } else if (command == "put") {
+            ChassisPose pose;
+            input >> pose.binding;
+            for (auto& value : pose.wire) input >> value;
+            for (auto& axis : pose.orientation) input >> axis;
+            ok = input && send_pose(link, level, pose);
+        } else if (command == "receive") {
+            peers.update(link, level, dir);
+            publish_status(dir, &link, level, true, std::nullopt, peers);
+            ok = true;
+        }
+        std::cout << (ok ? "ok" : "failed") << std::endl;
+        if (!ok) return 2;
+    }
+    return 0;
+}
