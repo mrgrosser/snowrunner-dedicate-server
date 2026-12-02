@@ -1,5 +1,17 @@
 # Native vehicle integration on Windows
 
+## Architecture decision: start with the remote network entity
+
+| Path | What the inspected retail build can do | Dependency for the standalone POC |
+|---|---|---|
+| A. Retail guest lifecycle | The game initializes its guest client from the connection manager, that manager's native client and replication protocol, and the session's entity manager. Owner-scoped teardown unloads entities. | An authorized way for Docker to participate in that session and submit a remote entity to its spawn policy. |
+| B. Game-managed creation | During a remote load the truck manager receives the network entity along with the model descriptor or level placement. It associates the physical factory result with that entity before adding the truck. | Use this existing factory through the lifecycle in A. A bare truck created by the ordinary placement UI has a different initialization path. |
+| C. Locally simulated remote driver | The inspected stock input controller directs steering and pedals to its active truck. The winch controller has a second engine target. | A separately addressable driving controller for a physical truck, with its own simulation input. The tested stock scripts expose no such control for a parked, unwinched truck. |
+
+**Stock connection experiment.** In all three installed script variants, `SessionServerData.Update` obtains the server address string from the supplied in-match matchmaking state, parses it and passes the resulting addresses to `UpdateCustomServerAddress`. The lobby's connect method sets the addresses on its game-owned backend object and requests connection on that same object. This path consumes existing matchmaking data. It does not show an independent publisher or a way to enroll a standalone host. Reproduce with `python tools/inspect_native_session.py <initial.pak>`.
+
+The selected design combines A and B. Its first acceptance event is an authenticated guest creating a truck through the normal entity load, followed by owner-scoped removal on disconnect. Continuous updates need an additional observation of the native body-state consumer. This investigation used installed retail artifacts and existing runtime evidence; it did not run a new retail multiplayer session.
+
 ## Ownership request for an existing truck
 
 In all three shipped variants, `MakeLocalTruckAsShared` can keep an existing physical truck. Its create-from-truck branch uses the connection manager's peer ID and the original truck in `InitWithTruck`, sets the truck's network entity, and registers it with the replication spawn policy. This is evidence that the stock engine can adopt a truck without replacing its chassis. The ordinary creation callback that reaches this branch checks for a trailer. Its other checked callers act on the current vehicle, a garage exit, or a gateway transition. None supplied the independent parked CK1500 in the preserved session. The installed extension exposes neither this VM call nor a game-owned replication context. Verify the checked callers with `python tools/inspect_existing_truck_sharing.py <initial.pak>`.
@@ -134,6 +146,20 @@ Run `python tools/inspect_truck_scheduling.py "<game>/preload/paks/client/initia
 * The separate automatic `OnDefaultTruckCreateRequest(transform)` path calls `CreateTruckDescBySsl`, creates a truck from that descriptor and can move the new truck to its supplied transform. It then passes the same truck to `Game.SetCurrentTruck`. Using that path would switch the locally controlled vehicle.
 
 The subscriber that created the pickup already returned after adding it to the manager. The inspected script scheduler requires a game-owned callable and receiver. The stock creation call takes a descriptor and optional initial transform and exposes no continuation handle to the extension. The script checks do not establish an external native publisher for creation, a transferable simulation callback, or a validated continuous pose input. The live vehicle was left untouched.
+
+## When a new truck acquires its network identity
+
+The level truck factory verifier above follows the new physical object through creation, the network association write, manager registration and return. Both manager factories store the second argument into `Truck.netEntity`. The declared field type is `NetTruckEntity`. The manager performs this assignment **after** the descriptor or level data has produced a physical truck and **before** it calls `AddTruck` on that object. Its return value is the same object. The factory does no observed authentication at this assignment. Retail multiplayer has already supplied its game-owned network entity by this point.
+
+| Observed entry | Creation inputs and outcome |
+|---|---|
+| Locally controlled or garaged truck | The default creation handler selects its new truck for the local player. The separate garage-slot path passes a descriptor and null network entity to the manager. |
+| Parked truck | The stock placement subscriber and `CreateTruckAtZone` both pass a descriptor and null network entity. The zone path takes a local zone ID. It has no server entity argument. |
+| Mission revival in ordinary play | `FinishRevive` supplies level placement data and a null network entity. Its move targets the factory result. |
+| Trailer store | Buying calls the attach workflow. That workflow retrieves the current tractor and calls `InstallTrailer`. This UI action does not take a separate peer identity. The check covers the purchase and attachment entry points. |
+| Remote truck | `NetTruckEntity.Load` passes **itself** to the manager, both with its descriptor and with its level data. All four checked branch sites preserve this association. |
+
+These checks passed for release, profile and debug. The two manager factories can produce an associated truck when invoked by an existing retail `NetTruckEntity`. A Docker identity or a second parked chassis supplies a different type of object. An independent creator still needs a game-owned network entity with valid level and ownership context before entering these factories. The stock zone entry cannot supply it.
 ## Retail truck placement and calibration
 
 On Steam build 26218478, `tools/inspect_truck_pose_paths.py <initial.pak>` matched the object and argument flow in all three compiled script variants. These results describe static call paths. No independent truck was spawned or moved in this experiment.
@@ -150,6 +176,14 @@ The checked retail operation takes a real engine truck reference. The loader's p
 Run `python tools/inspect_physics_frames.py <SnowRunner.exe>` to check the seven diagnostic markers and the instruction-aligned reference search. On this build, all seven markers were unique and none had a direct RIP-relative LEA owner by that search. Separately, Ghidra 12.2 opened the saved retail executable project read-only and queried incoming reference records at the two truck-model and three physics input diagnostics. All five queries returned zero recorded references. No verified public entry point for forwarding a live pose into the stock physics consumer emerged from these tests.
 
 **Installed receiver boundary.** Enumerating the PE export directory for the retail executable accounted for all 371 entries by name. The export families were Scaleform (201), PhysicsFS filesystem operations (82), LZ4 (38), AMD graphics services (23), wheel SDK (22), GPU selection (2) and crash handling (3). The two installed SnowLoader script DLLs each export only `CreateScript` and `DestroyScript`. The separately installed DedicatedLink ASI exports no functions. The loader SDK's game-state service exposes five queries covering state, level, in-game, menu and pause status. Its script interface supplies initialization, render-driven tick and shutdown callbacks. Neither the game exports nor that SDK expose an entity-registration or remote-body submission operation. This inventory is reproducible using `dumpbin /exports` on the installed executable and those three modules and by checking `include/sdk/script_api.h` at SnowLoader revision `35151eb`. It establishes the boundary of those ordinary extension interfaces only.
+
+## Retail guest entry and disconnect ownership
+
+**Static inspection, Steam build 26218478.** Run `python tools/inspect_guest_lifecycle.py <initial.pak>`. The release, profile and debug scripts all passed. `GameSession.CreateMultiplayer` has calls to initialize the entity manager, set the active region and create the multiplayer client. In `CreateClient`, the connection manager supplies its game client and its replication protocol. The four arguments stored by the initialized client are that connection manager, its game client, its protocol, and the same entity manager returned by the game session's own accessor.
+
+The exit paths also use game-owned state. `NetPrepareToLeave` has calls to disable spawning, unload entities and release a truck. The per-user disconnect method calls the entity manager's per-owner cleanup, which can unload an entity. Session termination has calls to terminate the client and server roles. These are verified caller relationships. Branch execution order during a particular guest disconnect still requires a licensed live session.
+
+**Native SDK comparison.** In the existing read-only Ghidra project, the party-leave and matchmaking-session-leave exports both validate their incoming handle against the SDK's registered instances and then dispatch through distinct SDK operations. Their wrappers show no argument that carries the game's entity manager or active region. The project does not establish a direct call from either wrapper into per-truck cleanup. The actual client initializer also requires the game-owned session tuple described above.
 
 ## Borrowed Black River actor experiment
 

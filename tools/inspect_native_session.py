@@ -4,6 +4,7 @@ from pathlib import Path
 import zipfile
 
 from inspect_truck_scripts import fields, inspect_module, modules
+from inspect_truck_pose_paths import ScriptModule
 
 
 # Match complete symbol-table entries. Do not emit account, endpoint or game data.
@@ -43,6 +44,40 @@ def inspect(bundle):
     return found
 
 
+def check_address_source(bundle):
+    """Determine whether the retail guest's custom address is a separate user input."""
+    data = dict(modules(bundle))
+    state = ScriptModule(data["network.matchmaking.data.session_server_data"])
+    update = state.body("SessionServerData", "Update")
+    read = state.foreign["MatchmakingStateInMatch", "GetSessionCustomDataAsString"]
+    parse = state.globals["StringToNetAddresses"]
+    write = state.members["SessionServerData"]["UpdateCustomServerAddress"][2]
+
+    def site(body, pattern):
+        hit, = [i for i in range(len(body)) if body[i:i + len(pattern)] == pattern]
+        return hit + len(pattern)
+
+    after_read = site(update, [(7, 1), (4, 2), (13, read)])
+    saved_string = update[after_read]
+    after_parse = site(update, [(7, saved_string[1]), (8, 0), (4, 1), (13, parse)])
+    saved_addresses = update[after_parse]
+    after_write = site(update, [(7, saved_addresses[1]), (7, 0), (4, 1), (13, write)])
+    if (not after_read < after_parse < after_write or saved_string[0] != 59 or saved_addresses[0] != 59
+            or saved_string in update[after_read+1:after_parse]
+            or saved_addresses in update[after_parse+1:after_write]):
+        raise ValueError("Matchmaking address dataflow changed")
+    lobby = ScriptModule(data["network.matchmaking.fsm.lobby.states.game_lobby_fsm_state_connect"])
+    body = lobby.body("GameLobbyFsmStateConnect", "ConnectToServer")
+    blackboard = lobby.foreign["GameLobbyFsmState", "appBackendNetworkBlackboard"]
+    addresses = lobby.foreign["MatchmakingServerAddress", "addresses"]
+    setter = lobby.foreign["ApplicationBackendNetworkBlackboard", "SetServerAddress"]
+    connect = lobby.foreign["ApplicationBackendNetworkBlackboard", "RequestConnectToServer"]
+    configured = site(body, [(7, 1), (10, addresses), (7, 0), (10, blackboard), (4, 1), (13, setter)])
+    requested = site(body, [(7, 0), (10, blackboard), (4, 0), (13, connect)])
+    if configured >= requested:
+        raise ValueError("Retail client connection order changed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("initial_pak", type=Path)
@@ -50,7 +85,10 @@ def main():
     with zipfile.ZipFile(args.initial_pak) as archive:
         baseline = None
         for variant in ("release", "profile", "debug"):
-            result = inspect(archive.read(f"[ssl_cache]/initial_{variant}.sslbundle"))
+            bundle = archive.read(f"[ssl_cache]/initial_{variant}.sslbundle")
+            check_address_source(bundle)
+            result = inspect(bundle)
+            print(f"{variant}: checked in-match address source and stock connection request")
             for name, (methods, refs) in STAGES.items():
                 declared, symbols = result.get(name, ([], []))
                 if methods != {s.partition("(")[0] for _, s in declared} or refs != set(symbols):

@@ -97,6 +97,49 @@ def verify_targets(session, controller, transition, loader):
             raise ValueError("Recheck transition handling of attached trucks")
 
 
+def verify_creation_bindings(selected):
+    manager = selected["game.truck_manager.trucks_manager"]
+    records = list(fields(manager))
+    strings = [v.decode() for k,v in records if k == 6]
+    types = [dict(fields(v)) for k,v in records if k == 5]
+    imports = list(fields(next(v for k,v in records if k == 4)))
+    type_names = [strings[dict(fields(v))[1]] for k,v in imports if k == 1]
+    def type_name(index):
+        typ = types[index]
+        return type_names[dict(fields(typ[9]))[1]] if typ[1] == 4 else None
+    prop, = [row for k,raw in imports if k == 4 for row in [dict(fields(raw))]
+             if strings[row[2]] == "netEntity" and type_name(row[3]) == "Truck"]
+    if type_name(prop[5]) != "NetTruckEntity":
+        raise ValueError("Physical truck association type changed")
+    for name, receiver, argc in (("CreateTruck","TruckDesc",0), ("CreateTruckFromLevelData","TruckLevelData",1)):
+        ops, slots, _ = method_info(manager,name)
+        def unique(seq, body=ops):
+            pos, = [i for i in range(len(body)) if body[i:i+len(seq)] == seq]
+            return pos
+        extract = unique([(7,1),(4,argc),(13,slots[receiver,"CreateTruck"])])
+        store, truck = ops[extract+3]
+        bind = unique([(7,2),(7,truck),(60,prop[4])])
+        register = unique([(7,truck),(7,0),(4,1),(13,slots["TrucksManager","AddTruck"])])
+        if (store != 59 or truck >= 0 or not extract < bind < register
+                or ops[-2] != (7,truck) or ops[-1][0] != 18
+                or (59,truck) in ops[extract+4:]):
+            raise ValueError("Physical actor identity changed between native creation, binding and return")
+    remote, s, _ = method_info(selected["network.mr_net_truck"],"Load")
+    for member, factory, argc in (("desc","CreateTruck",2), ("levelData","CreateTruckFromLevelData",4)):
+        seq = [(7,0),(7,0),(10,s["NetTruckEntity",member]),(7,0),(10,s["NetTruckEntity","trucksManager"]),
+               (4,argc),(13,s["TrucksManager",factory])]
+        if sum(remote[i:i+len(seq)] == seq for i in range(len(remote))) != 2:
+            raise ValueError("Recheck network entity supplied during factory registration")
+    for module, name, receiver in (("game.game_states.garage_slot","SetTruckByDesc","GarageSlot"),
+                                   ("game.truck_manager.trucks_manager","HandleOnCreateRequest","TrucksManager"),
+                                   ("game.truck_manager.trucks_manager","CreateTruckAtZone","TrucksManager")):
+        ops, s, _ = method_info(selected[module],name)
+        callee = [(7,0)] if receiver == "TrucksManager" else [(7,0),(10,s[receiver,"truckManager"])]
+        seq = [(3,0),(7,1)] + callee + [(4,2),(13,s["TrucksManager","CreateTruck"])]
+        if not any(ops[i:i+len(seq)] == seq for i in range(len(ops))):
+            raise ValueError(f"Expected a null network entity in {name}")
+
+
 def position(scene, instance):
     marker = named_scene_record(TYPE, instance)
     if scene.count(marker) != 1:
@@ -144,7 +187,8 @@ def main():
         for variant in ("release", "profile", "debug"):
             bundle = initial.read(f"[ssl_cache]/initial_{variant}.sslbundle")
             needed = {key[0] for key in ROUTES} | {"game.level_states_controller", "game.level_transition_data",
-                                                   "game.mr_level_load_manager"}
+                                                   "game.mr_level_load_manager", "network.mr_net_truck",
+                                                   "game.game_states.garage_slot", "ui.components.popups.trailer.popup_trailer_ui_controller"}
             selected = {n:m for n,m in modules(bundle) if n in needed}
             for (name, cls), required in ROUTES.items():
                 calls = inspect(selected[name], cls, required)
@@ -153,7 +197,13 @@ def main():
                         raise ValueError(f"{variant}: factory route changed at {cls}.{caller}")
             verify_targets(selected["game.game_modes.game_session"], selected["game.level_states_controller"],
                            selected["game.level_transition_data"], selected["game.mr_level_load_manager"])
-            print(f"{variant}: verified objective factory result and transition-list truck at their movement sites")
+            verify_creation_bindings(selected)
+            trailer = inspect(selected["ui.components.popups.trailer.popup_trailer_ui_controller"],
+                              "PopupTrailerUiController", {"Buy","Attach"})
+            if ("PopupTrailerUiController.Attach" not in trailer["Buy"]
+                    or not {"TruckAddonsUtils.InstallTrailer","TrucksManager.GetCurrentTruck"} <= trailer["Attach"]):
+                raise ValueError("Recheck whether trailer purchase creates an independent network actor")
+            print(f"{variant}: verified factory association, local and remote inputs, trailer and movement targets")
     with zipfile.ZipFile(next(args.game.rglob("level_us_01_01.pak"))) as pak:
         member, = [name for name in pak.namelist() if name.replace("\\","/").endswith("/data_for_ssl.bin")]
         scene = pak.read(member)
