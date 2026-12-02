@@ -12,6 +12,20 @@ METHODS = {
     "SetAsRemotelyControlled", "SetChassisToTruckTransform", "ForceMoveTruckTo",
 }
 
+# Inspect the lifecycle separately from blueprint and controller operations.
+LIFECYCLE = {
+    "network.mr_net_entity_manager": {
+        "AddNetEntityToLevelPool", "EnableSpawnAndLoadEntities", "ResolveOwnership",
+        "TryGetTruckNetEntityByGUID", "UnloadAndReleaseEntitiesOwnedByUser",
+    },
+    "network.mr_net_truck": {
+        "OnSpawned", "OnReplicated", "CheckDataAndFinishReplicationIfValid",
+        "FinishReplication", "GetTokenOwnerPeerId", "SetAsRemotelyTracked",
+        "OnChassisToTruckTransformUpdated", "SetChassisToTruckTransform",
+        "SetAsRemotelyControlled",
+    },
+}
+
 
 def varint(data, offset):
     result = 0
@@ -79,7 +93,7 @@ def modules(data):
         yield name, module[16:]
 
 
-def inspect_module(module):
+def inspect_module(module, methods=METHODS):
     records = list(fields(module))
     strings = [value for number, value in records if number == 6]
     for number, value in records:
@@ -92,7 +106,7 @@ def inspect_module(module):
             continue
         header = list(fields(dict(fields(value))[2]))
         method = strings[next(index for field, index in header if field == 1)].decode()
-        if method in METHODS:
+        if method in methods:
             arguments = [strings[dict(fields(arg))[1]].decode()
                          for field, arg in header if field == 2]
             record = dict(fields(value))
@@ -108,6 +122,8 @@ def inspect_module(module):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("initial_pak", type=Path)
+    parser.add_argument("--lifecycle", action="store_true",
+                        help="Inspect level membership, ownership and replication method records")
     args = parser.parse_args()
     needles = [name.encode() for name in METHODS]
     with zipfile.ZipFile(args.initial_pak) as archive:
@@ -115,6 +131,13 @@ def main():
             counts = Counter()
             for name, module in modules(archive.read(f"[ssl_cache]/initial_{variant}.sslbundle")):
                 counts["modules"] += 1
+                if args.lifecycle:
+                    if name in LIFECYCLE:
+                        for kind, signature in inspect_module(module, LIFECYCLE[name]):
+                            if kind != "import":
+                                counts[kind] += 1
+                                print(f"{kind:16} {name}  {signature}")
+                    continue
                 if any(token in module for token in needles):
                     for kind, signature in inspect_module(module):
                         counts[kind] += 1

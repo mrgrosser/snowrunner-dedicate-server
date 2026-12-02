@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run from a checkout of the desired revision on the VM. Game and admin ports
+# stay on loopback unless an operator explicitly binds the lab game service.
+set -eu
+cd "$(dirname "$0")/.."
+test -z "$(git status --porcelain --untracked-files=normal)" || { echo "Dirty checkout" >&2; exit 1; }
+export SR_GIT_REVISION="$(git rev-parse HEAD)"
+export SR_PUBLIC_HOST="${LAB_PUBLIC_HOST:-127.0.0.1}"
+export SR_GAME_BIND="${LAB_GAME_BIND:-127.0.0.1}" SR_ADMIN_BIND=127.0.0.1
+export SR_WORLD=native_lab SR_UDP_PORT=38622 SR_HTTPS_PORT=38623 SR_ADMIN_PORT=8180
+export SR_DATA_VOLUME=snowrunner-native-lab-world SR_CONFIG_VOLUME=snowrunner-native-lab-config
+. ./deployment/compose.sh
+lab() { compose --env-file /dev/null -p snowrunner-native-lab "$@"; }
+case "${1:-}" in
+    up) lab config --quiet && lab up --build --detach --wait --wait-timeout 120 server ;;
+    check) lab exec -T server python deployment/healthcheck.py ;;
+    restart) lab restart server && lab up --detach --wait --wait-timeout 120 --no-recreate server ;;
+    stop) lab stop server ;;
+    *) echo "Usage: sh deployment/native-lab.sh up|check|restart|stop" >&2; exit 2 ;;
+esac

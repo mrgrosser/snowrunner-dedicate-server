@@ -21,7 +21,7 @@ def player_exchange(sock, key, player, level, offset, protocol, args):
     return exchange(sock, key, protocol, player, level, args, offset)
 
 
-def verify(host, admin_port, ca, token, restart_timeout):
+def verify(host, admin_port, ca, token, restart_timeout, snapshots=False):
     tls = ssl.create_default_context(cafile=str(ca))
     admin = {"Authorization": "Bearer " + token.read_text().strip(), "Content-Type": "application/json"}
 
@@ -42,7 +42,13 @@ def verify(host, admin_port, ca, token, restart_timeout):
             world = receipt["world"]
             catalog = api("/worlds")
             require(any(row["world"] == world for row in catalog["worlds"]), "Selected world absent")
-            session = api("/world-session", {"world": world})
+            join = {"world": world}
+            if snapshots:
+                require(2 in catalog["protocol_versions"], "Snapshot protocol unavailable")
+                join["protocol_versions"] = [2, 1]
+            session = api("/world-session", join)
+            if snapshots:
+                require(session["protocol_version"] == 2, "Snapshot negotiation failed")
             auth.update({"X-Session": session["session"], "X-World": world})
             level = session["level"]
             binding = {"identity": secrets.token_hex(8), "map": level, "anchor": "1488"}
@@ -63,6 +69,24 @@ def verify(host, admin_port, ca, token, restart_timeout):
             rx = peers[1-i][2]("SRP1", "get " + player)
             require(list(map(int, rx[1:])) == [100+i,200,300,400], "Relayed pose mismatch")
         _, api, _, auth, binding, vehicle = peers[0]
+        if snapshots:
+            basis = [1000000, 0, 0, 0, 1000000, 0, 0, 0, 1000000]
+            for player, _, udp, _, _, uid in peers:
+                args = " ".join(map(str, ["put", 125, 220, -330, 0, uid, *basis]))
+                require(udp("SRP2", args) == [b"ok"], "Scoped 3D pose rejected")
+            first = api("/world-snapshot")
+            second = peers[1][1]("/world-snapshot")
+            require(first["boot_id"] == second["boot_id"] and first["sequence"] < second["sequence"],
+                    "Snapshots could not be ordered across receivers")
+            for snapshot in (first, second):
+                require(snapshot["world"] == world and snapshot["level"] == level, "Wrong snapshot scene")
+                for player, _, _, _, _, uid in peers:
+                    owner = next(p for p in snapshot["players"] if p["player"] == player)
+                    entity = next(e for e in snapshot["entities"] if e["vehicle_id"] == uid)
+                    require(owner["vehicle_id"] == uid and entity["player_id"] == owner["player_id"]
+                            and entity["position_mm"] == [125, 220, -330] and entity["basis_millionths"] == basis,
+                            "Snapshot owner, position or orientation differs")
+            print("Two enrolled protocol clients verified both full 3D world snapshots.", flush=True)
         target = dict(binding, position=[1.0,2.0,3.0], orientation=[1,0,0,0,1,0,0,0,1])
         update = {"expected_revision": 0, "target": target}
         saved = api("/vehicles/checkpoint", update)
@@ -99,5 +123,6 @@ if __name__ == "__main__":
     p.add_argument("--token", type=Path, required=True)
     p.add_argument("--admin-port", type=int, default=8080)
     p.add_argument("--wait-for-restart", type=int, default=0)
+    p.add_argument("--snapshots", action="store_true", help="Also require negotiated v2 world snapshots")
     args = p.parse_args()
-    verify(args.host, args.admin_port, args.ca, args.token, args.wait_for_restart)
+    verify(args.host, args.admin_port, args.ca, args.token, args.wait_for_restart, args.snapshots)
