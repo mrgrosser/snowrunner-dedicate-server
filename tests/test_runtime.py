@@ -186,6 +186,19 @@ class RuntimeTest(unittest.TestCase):
             self.runtime.select("first")
             self.assertIsNone(json.loads(request(self.cfg.https,"/vehicle-checkpoint",replacement)[1])["telemetry"])
             self.runtime.select("second")
+            issue = {"world":"second", "access":"private", "player":"guest", "ttl_seconds":300}
+            self.assertEqual(request(self.cfg.admin_port, "/api/codes/issue", {}, issue)[0], 401)
+            status, raw = request(self.cfg.admin_port, "/api/codes/issue", headers, issue)
+            self.assertEqual(status, 200)
+            invitation = json.loads(raw)
+            code_request = {"code":invitation["code"], "request_id":secrets.token_hex(16)}
+            self.assertEqual(request(self.cfg.https, "/world-session/code", {}, code_request)[0], 403)
+            status, raw = request(self.cfg.https, "/world-session/code", replacement, code_request)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)["world"], "second")
+            self.assertEqual(request(self.cfg.admin_port, "/api/codes/revoke", headers,
+                                     {"code_id":invitation["code_id"]})[0], 200)
+            self.assertEqual(request(self.cfg.https, "/world-session/code", replacement, code_request)[0], 404)
         finally:
             stop.set()
             worker.join(5)

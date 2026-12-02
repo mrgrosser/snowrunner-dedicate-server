@@ -15,6 +15,11 @@ if [ "${1:-}" = --candidate ]; then
     project=snowrunner-entry-lab
     export SR_UDP_PORT=39622 SR_HTTPS_PORT=39623 SR_ADMIN_PORT=8280
     export SR_DATA_VOLUME=snowrunner-entry-lab-world SR_CONFIG_VOLUME=snowrunner-entry-lab-config
+elif [ "${1:-}" = --codes ]; then
+    shift
+    project=snowrunner-code-lab
+    export SR_UDP_PORT=40622 SR_HTTPS_PORT=40623 SR_ADMIN_PORT=8380
+    export SR_DATA_VOLUME=snowrunner-code-lab-world SR_CONFIG_VOLUME=snowrunner-code-lab-config
 fi
 # An operator may persist the VM's LAN address in the private deployment directory.
 # A separate config volume provisions a matching certificate on first LAN startup.

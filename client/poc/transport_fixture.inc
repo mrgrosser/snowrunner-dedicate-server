@@ -25,7 +25,12 @@ int wmain(int argc, wchar_t** argv) {
             input >> target;
             auto names = link.title_session ? link.title_session->worlds() : std::vector<std::string>{};
             ok=level.starts_with("level_main_menu") && std::find(names.begin(),names.end(),target)!=names.end()
-                && link.select_world(target) && heartbeat(link,level);
+                && link.select_world(target,false) && heartbeat(link,level);
+            if (ok) publish_status(dir,&link,level,true,std::nullopt,peers);
+        } else if (command == "redeem-title") {
+            std::string code;
+            input >> code;
+            ok=level.starts_with("level_main_menu") && link.select_world(code,true) && heartbeat(link,level);
             if (ok) publish_status(dir,&link,level,true,std::nullopt,peers);
         } else if (command == "expect-denied") {
             ok=!link.open(dir,launch_id);

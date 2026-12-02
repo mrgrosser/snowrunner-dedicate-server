@@ -391,6 +391,7 @@ def serve(runtime, stop, bind="0.0.0.0"):
             runtime.metrics, cert_file=cfg.config / "host.pem", key_file=cfg.config / "tls.key",
             backup_dir=cfg.data / "backups", disconnect=runtime.disconnect, settings={
                 "select_world": runtime.select, "enroll_player": runtime.enroll, "revoke_player": runtime.revoke,
+                "issue_code": runtime.world_api.codes.issue, "revoke_code": runtime.world_api.codes.revoke,
                 "list_players": runtime.list_players, "record_event": runtime.event, "public_host": cfg.public_host,
                 "udp_port": cfg.udp, "https_port": cfg.https}))
         for service in (http, ui):

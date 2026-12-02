@@ -67,6 +67,54 @@ class WorldAPITest(unittest.TestCase):
             if status == 200:
                 return json.loads(data)
 
+    def test_project_code_private_redemption_persistence_expiry_and_revocation(self):
+        codes = self.runtime.world_api.codes
+        private = codes.issue("second", "private", "driver", 600)
+        public = codes.issue("second", "public", None, 600)
+        route = "/world-session/code"
+        def request(invite):
+            return dict(code=invite["code"].lower(), request_id=secrets.token_hex(16))
+        self.assertRegex(private["code"], r"^SR(?:-[A-Z2-7]{4}){4}$")
+        with self.assertRaises(ValueError):
+            codes.issue("second", "private", None, 600)
+        with self.assertRaises(ValueError):
+            codes.issue("second", "public", None, 0)
+        self.assertNotIn(private["code"], " ".join(self.runtime.db.iterdump()))
+        self.stop()
+        self.start()
+        body = request(private)
+        self.request(route, body, player="reader", status=404)
+        grant = self.request(route, body)
+        self.assertEqual(grant, self.request(route, body))
+        self.assertEqual((grant["world"], grant["protocol_version"]), ("second", 2))
+        self.assertEqual(self.request("/world-snapshot", session=grant)["world"], "second")
+        self.request(route, request(public), status=409)
+        self.runtime.world_api.codes.revoke(private["code_id"])
+        self.request(route, body, status=404)
+        renewed = self.runtime.world_api.codes.issue("second", "private", "driver", 600)
+        self.runtime.revoke("driver")
+        self.keys["driver"] = bytes.fromhex(self.runtime.enroll("driver")["key"])
+        self.request(route, request(renewed), status=404)
+        self.assertEqual(self.request(route, request(public), player="reader")["world"], "second")
+        with patch("session_codes.time.time", return_value=public["expires_at"]):
+            self.request(route, request(public), status=404)
+
+    def test_project_code_switch_requires_title_and_retries_with_predecessor(self):
+        grant = self.request("/world-session", dict(world="first", if_idle=True,
+            request_id=secrets.token_hex(16), protocol_versions=[2]))
+        invite = self.runtime.world_api.codes.issue("second", "private", "driver", 600)
+        body = dict(code=invite["code"], request_id=secrets.token_hex(16))
+        route = "/world-session/code"
+        self.request(route, body, session=grant, status=409)
+        now = time.time()
+        heartbeat = f"SRW2 driver {int(now)} {secrets.token_hex(16)} level_main_menu -1 0".encode()
+        self.assertTrue(self.runtime.packet(signed(bytes.fromhex(grant["udp_key"]), heartbeat), now))
+        second = self.request(route, body, session=grant)
+        self.assertEqual(self.request(route, body, session=grant), second)
+        self.assertNotEqual(second["udp_key"], grant["udp_key"])
+        self.assertEqual(self.request("/world-snapshot", session=second)["world"], "second")
+        self.request("/world-snapshot", session=grant, status=401)
+
     def test_concurrent_conditional_joins(self):
         def offer():
             return dict(world="first", if_idle=True, request_id=secrets.token_hex(16), protocol_versions=[2])

@@ -6,7 +6,7 @@
 
 // Runs on the extension worker. The game owns the top-level window and keeps its own message pump.
 class WorldPicker {
-    HWND panel = nullptr, list = nullptr, join = nullptr, label = nullptr;
+    HWND panel = nullptr, list = nullptr, join = nullptr, label = nullptr, code = nullptr;
     bool registered = false;
     std::vector<std::string> names;
     static constexpr int hotkey = 0x5721;
@@ -20,6 +20,7 @@ class WorldPicker {
         if (msg == WM_COMMAND && HIWORD(wp)==BN_CLICKED) {
             if (LOWORD(wp)==1) { PostMessageW(hwnd,WM_APP+1,0,0); return 0; }
             if (LOWORD(wp)==2) { ShowWindow(hwnd,SW_HIDE); return 0; }
+            if (LOWORD(wp)==3) { PostMessageW(hwnd,WM_APP+2,0,0); return 0; }
         }
         if (msg == WM_CLOSE) { ShowWindow(hwnd,SW_HIDE); return 0; }
         return DefWindowProcW(hwnd,msg,wp,lp);
@@ -45,7 +46,7 @@ class WorldPicker {
             RECT pos{};
             GetWindowRect(owner,&pos);
             panel = CreateWindowExW(WS_EX_TOOLWINDOW,cls.lpszClassName,L"Standalone server worlds",
-                WS_CAPTION|WS_SYSMENU|WS_POPUP,pos.left+50,pos.top+60,360,290,owner,nullptr,cls.hInstance,nullptr);
+                WS_CAPTION|WS_SYSMENU|WS_POPUP,pos.left+50,pos.top+60,360,340,owner,nullptr,cls.hInstance,nullptr);
             if (!panel) return;
             label = CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,12,10,330,32,panel,nullptr,cls.hInstance,nullptr);
             list = CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOTIFY,
@@ -54,6 +55,13 @@ class WorldPicker {
                 12,200,114,32,panel,reinterpret_cast<HMENU>(1),cls.hInstance,nullptr);
             CreateWindowW(L"BUTTON",L"Close",WS_CHILD|WS_VISIBLE|WS_TABSTOP,
                 140,200,94,32,panel,reinterpret_cast<HMENU>(2),cls.hInstance,nullptr);
+            CreateWindowW(L"STATIC",L"Project session code",WS_CHILD|WS_VISIBLE,
+                12,239,200,18,panel,nullptr,cls.hInstance,nullptr);
+            code = CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_UPPERCASE,
+                12,260,200,28,panel,nullptr,cls.hInstance,nullptr);
+            SendMessageW(code,EM_SETLIMITTEXT,22,0);
+            CreateWindowW(L"BUTTON",L"Join by code",WS_CHILD|WS_VISIBLE|WS_TABSTOP,
+                220,258,100,32,panel,reinterpret_cast<HMENU>(3),cls.hInstance,nullptr);
         }
         ShowWindow(panel,SW_SHOW);
         SetForegroundWindow(panel);
@@ -91,11 +99,21 @@ public:
             } else if (panel && msg.hwnd==panel && msg.message==WM_APP+1 && IsWindowVisible(panel)) {
                 auto idx=SendMessageW(list,LB_GETCURSEL,0,0);
                 if (!usable || game_foreground()!=owner || idx<0 || static_cast<size_t>(idx)>=names.size()) continue;
-                if (names[idx]==current || select(names[idx])) {
+                if (names[idx]==current || select(names[idx],false)) {
                     auto text="World "+names[idx]+" selected. Use Load Game for "+map_label(level(names[idx]))+".";
                     message(std::wstring(text.begin(),text.end()).c_str());
                 }
                 else message(L"World selection was not confirmed. Check the connection.");
+            } else if (panel && msg.hwnd==panel && msg.message==WM_APP+2 && IsWindowVisible(panel)) {
+                if (!usable || game_foreground()!=owner) continue;
+                wchar_t entered[23]{};
+                int count=GetWindowTextW(code,entered,23);
+                std::string value;
+                for (int i=0; i<count && entered[i]<128; ++i) value.push_back(static_cast<char>(entered[i]));
+                if (value.size()==22 && select(value,true)) {
+                    SetWindowTextW(code,L"");
+                    message(L"Server confirmed the world assignment. Use Load Game for its map.");
+                } else message(L"Code was not confirmed. Check the code and connection.");
             } else if (!panel || !IsDialogMessageW(panel,&msg)) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);

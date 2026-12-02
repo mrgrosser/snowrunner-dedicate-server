@@ -123,5 +123,12 @@ def verify_steam_start(fixture, managed_home, runtime):
         assert switched["entry_session"] != status["entry_session"]
         assert runtime.world_api.selected["test_guest"]["session"] != active
         assert "title_alaska" not in (managed_home/"connection.ini").read_text()
+        invitation = runtime.world_api.codes.issue(runtime.world, "private", "test_guest", 60)
+        native.send("redeem-title " + invitation["code"])
+        redeemed = json.loads((managed_home/"native-state.json").read_bytes())
+        assert redeemed["authenticated"] and redeemed["world"] == runtime.world
+        assert redeemed["assigned_level"] == "level_us_01_01"
+        assert redeemed["entry_session"] != switched["entry_session"]
+        assert invitation["code"] not in (managed_home/"connection.ini").read_text()
     finally:
         native.close()

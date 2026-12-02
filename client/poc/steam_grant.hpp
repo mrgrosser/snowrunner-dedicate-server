@@ -5,7 +5,7 @@
 #include <map>
 
 struct SteamGrant {
-    std::string session, udp_key, reason;
+    std::string session, udp_key, reason, world;
 };
 class SteamJsonApartment {
     long state;
@@ -25,5 +25,5 @@ struct TitleSession {
     ~TitleSession();
     std::vector<std::string> worlds();
     std::map<std::string,std::string> levels;
-    SteamGrant select(const std::string& target, const std::string& request_id) const;
+    SteamGrant select(const std::string& target, const std::string& request_id, bool by_code) const;
 };

@@ -143,7 +143,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             sessions = self.headers.get_all("X-Session")
             catalog = world_api is not None and self.path == "/worlds" and self.command == "GET"
             # A switch validates the current grant or an exact retry of its predecessor under one lock.
-            switching = world_api is not None and self.path == "/world-session/switch" and self.command == "POST"
+            switching = world_api is not None and self.path in ("/world-session/switch", "/world-session/code") and self.command == "POST"
             if sessions is not None and not catalog and not switching:
                 try:
                     if world_api is None or len(sessions) != 1:

@@ -143,21 +143,21 @@ struct Link {
         return socket != INVALID_SOCKET && !setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
             reinterpret_cast<const char*>(&wait), sizeof(wait));
     }
-    bool select_world(const std::string& target) {
+    bool select_world(const std::string& target, bool by_code) {
         if (!automatic || !title_session || target==world) return false;
         if (!switch_target.empty() && switch_target!=target) return false;
         switch_target=target;
         if (switch_id.empty()) switch_id=nonce();
-        auto grant=title_session->select(target,switch_id);
+        auto grant=title_session->select(target,switch_id,by_code);
         if (grant.session.empty() && grant.reason.empty())
-            grant=title_session->select(target,switch_id); // Retry the same atomic transition after a lost response.
+            grant=title_session->select(target,switch_id,by_code); // Retry the same atomic transition after a lost response.
         if (grant.session.empty()) {
             if (!grant.reason.empty()) { switch_id.clear(); switch_target.clear(); }
             return false;
         }
         if (!use_key(grant.udp_key)) return false;
-        world=target;
-        title_session->world=target;
+        world=grant.world;
+        title_session->world=world;
         SecureZeroMemory(title_session->session.data(),title_session->session.size());
         title_session->session=std::move(grant.session);
         assigned_level.clear(); full_pose=false; vehicle.clear(); entry_session=nonce();
@@ -316,7 +316,7 @@ bool heartbeat(Link& link, const std::string& level) {
     if (accepted) {
         link.assigned_level = target;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.6 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.7 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -428,9 +428,9 @@ DWORD WINAPI run(void*) {
                 return title() ? connection->title_session->worlds() : std::vector<std::string>{};
             },[&](const std::string& name) {
                 return connection->title_session->levels.at(name);
-            },[&](const std::string& target) {
-                if (!title() || !connection->select_world(target)) return false;
-                chosen_world=target; launch_id.clear(); peers={}; accepted=false;
+            },[&](const std::string& target, bool by_code) {
+                if (!title() || !connection->select_world(target,by_code)) return false;
+                chosen_world=connection->world; launch_id.clear(); peers={}; accepted=false;
                 accepted_level.clear(); next_heartbeat=0; missed_heartbeats=0;
                 return true;
             });

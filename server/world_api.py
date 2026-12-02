@@ -6,13 +6,14 @@ import secrets
 import time
 
 from checkpoint import validate_target
+from session_codes import SessionCodes
 from world_store import dispatch
 from world_snapshot import PROTOCOL_VERSIONS, player_id
 
 
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
           "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
-          "/world-snapshot":"GET", "/world-session/switch":"POST"}
+          "/world-snapshot":"GET", "/world-session/switch":"POST", "/world-session/code":"POST"}
 
 
 class Conflict(ValueError):
@@ -33,6 +34,7 @@ class WorldAPI:
         self.runtime = runtime
         self.boot_id = secrets.token_hex(16)
         self.selected = {}
+        self.codes = SessionCodes(runtime)
         with runtime.db:
             runtime.db.execute("""CREATE TABLE IF NOT EXISTS registered_vehicles (
                 vehicle TEXT PRIMARY KEY, world TEXT NOT NULL, owner TEXT NOT NULL, player TEXT NOT NULL,
@@ -101,7 +103,6 @@ class WorldAPI:
         return receipt
 
     def switch(self, player, key, headers, body):
-        fields(body, {"world","request_id"})
         target, nonce = body["world"], body["request_id"]
         if (not isinstance(target,str) or not re.fullmatch("[a-z0-9_-]{1,32}",target)
                 or not isinstance(nonce,str) or not re.fullmatch("[0-9a-f]{32}",nonce)):
@@ -145,8 +146,25 @@ class WorldAPI:
                     state = json.loads(raw)
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
                 return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS),
-                        "capabilities":["title_world_switch_v1"]}
+                        "capabilities":["title_world_switch_v1", "project_session_codes_v1"]}
+            if path == "/world-session/code":
+                fields(body, {"code", "request_id"})
+                nonce = body["request_id"]
+                if not isinstance(nonce, str) or not re.fullmatch("[0-9a-f]{32}", nonce):
+                    raise ValueError("Invalid project code request")
+                world, digest = self.codes.redeem(body["code"], player)
+                startup = dict(world=world, request_id=nonce, code_digest=digest)
+                if headers.get_all("X-Session") or headers.get_all("X-World"):
+                    return self.switch(player, key, headers, startup)
+                prior = self.startup_retry(player, nonce, startup)
+                if prior is not None:
+                    return prior
+                record = dispatch(r.db, {"op":"get", "world":world})
+                if "error" in record:
+                    raise LookupError("World not found")
+                return self.grant(player, key, record, 2, True, startup)
             if path == "/world-session/switch":
+                fields(body, {"world","request_id"})
                 return self.switch(player, key, headers, body)
             if path == "/world-session":
                 renewing = isinstance(body, dict) and "after_restart" in body

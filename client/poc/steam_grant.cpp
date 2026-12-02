@@ -122,13 +122,15 @@ SteamGrant parse_grant(std::string response, const std::string& world, const std
             result.reason = message == "request_retired" ? "request_retired" : "session_occupied";
         } else if (code != "200") {
             result.reason = "refused";
-        } else if (winrt::to_string(record.GetNamedString(L"world")) == world
+        } else if (identifier(winrt::to_string(record.GetNamedString(L"world")))
+                   && (world.empty() || winrt::to_string(record.GetNamedString(L"world")) == world)
                    && winrt::to_string(record.GetNamedString(L"player_id")) == public_player
                    && (record.GetNamedNumber(L"protocol_version") == 2 || (!v2 && record.GetNamedNumber(L"protocol_version") == 1))
                    && std::regex_match(winrt::to_string(record.GetNamedString(L"boot_id")),std::regex("[0-9a-f]{32}"))) {
             auto session = winrt::to_string(record.GetNamedString(L"session"));
             auto key = winrt::to_string(record.GetNamedString(L"udp_key"));
             if (std::regex_match(session,std::regex("[0-9a-f]{32}")) && std::regex_match(key,std::regex("[0-9a-f]{64}"))) {
+                result.world=winrt::to_string(record.GetNamedString(L"world"));
                 result.session=std::move(session); result.udp_key=std::move(key);
             }
         }
@@ -188,12 +190,15 @@ std::vector<std::string> TitleSession::worlds() {
     } catch (const winrt::hresult_error&) { return {}; }
 }
 
-SteamGrant TitleSession::select(const std::string& target, const std::string& id) const {
-    if (!endpoint(host,port,player,bearer) || !identifier(world) || !identifier(target) ||
-        target==world || !token(id) || !token(session)) return {};
+SteamGrant TitleSession::select(const std::string& target, const std::string& id, bool by_code) const {
+    const bool valid = by_code ? std::regex_match(target,std::regex("SR(-[A-Z2-7]{4}){4}"))
+                               : identifier(target) && target!=world;
+    if (!valid || !endpoint(host,port,player,bearer) || !identifier(world) || !token(id) || !token(session))
+        return {"","","refused",{}};
+    const std::string field = by_code ? "code" : "world";
     auto input = headers(bearer,player)+"header = \"X-World: "+world+"\"\nheader = \"X-Session: "+session+
-        "\"\ndata = \"{\\\"world\\\":\\\""+target+"\\\",\\\"request_id\\\":\\\""+id+"\\\"}\"\n";
-    auto response = https(directory,"https://"+host+":"+port+"/world-session/switch",input);
+        "\"\ndata = \"{\\\""+field+"\\\":\\\""+target+"\\\",\\\"request_id\\\":\\\""+id+"\\\"}\"\n";
+    auto response = https(directory,"https://"+host+":"+port+(by_code ? "/world-session/code" : "/world-session/switch"),input);
     SecureZeroMemory(input.data(),input.size());
-    return parse_grant(std::move(response),target,public_player,true);
+    return parse_grant(std::move(response),by_code ? "" : target,public_player,true);
 }
