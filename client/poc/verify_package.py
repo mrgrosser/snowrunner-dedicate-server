@@ -113,6 +113,14 @@ def main():
             assert "Connect.cmd" in client("setup","--game-bin",game,"--choose-launch",input_text="\n")
             assert not (root/"profile/SnowRunnerDedicatedPOC/steam-start.ini").exists()
             assert "Steam launch" in client("setup","--game-bin",game,"--choose-launch",input_text="y\n")
+            marker = root/"profile/SnowRunnerDedicatedPOC/steam-start.ini"
+            enabled = marker.read_bytes()
+            client("setup","--game-bin",game,"--choose-launch",input_text="\n")
+            assert marker.read_bytes() == enabled
+            assert "disabled" in client("setup","--game-bin",game,"--choose-launch",input_text="n\n")
+            assert not marker.exists()
+            client("setup","--game-bin",game,"--choose-launch",input_text="y\n")
+            assert marker.read_bytes() == enabled
             managed_home = root/"profile/SnowRunnerDedicatedPOC"
             from verify_transport import verify_steam_start
             verify_steam_start(a.transport_fixture.resolve(), managed_home, runtime)

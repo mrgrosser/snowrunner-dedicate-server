@@ -8,7 +8,7 @@ Extract the complete ZIP into a folder you control. Double-click **SnowRunnerCli
 
 ### Normal Steam launch
 
-With SnowRunner closed, double-click **Setup.cmd** and answer **Y** when asked whether to connect automatically on Steam launch. Press Enter to keep the current setting. The command-line equivalent is `SnowRunnerClient.exe steam-start enable`. Launch SnowRunner with Steam. The installed extension requests an idle session over HTTPS with the enrolled server certificate, then sends authenticated heartbeats from the title screen and telemetry on supported maps. Another active session keeps its grant. Closing the game allows the idle grant to expire. Use `steam-start disable` with the game closed to turn this off.
+With SnowRunner closed, double-click **Setup.cmd** and answer **Y** when asked whether to connect automatically on Steam launch. Answer **N** to disable a previous opt-in, or press Enter to keep the current setting. The command-line equivalent is `SnowRunnerClient.exe steam-start enable`. Launch SnowRunner with Steam. The installed extension requests an idle session over HTTPS with the enrolled server certificate, then sends authenticated heartbeats from the title screen and telemetry on supported maps. Another active session keeps its grant. Closing the game allows the idle grant to expire. Use `steam-start disable` with the game closed to turn this off.
 
 Select your campaign using SnowRunner's Load Game menu. This mode provides the network connection. Use Connect.cmd when you need supervised save-slot preparation, saved-vehicle association or checkpoint restoration.
 

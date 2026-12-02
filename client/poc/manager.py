@@ -314,9 +314,14 @@ def run(args):
         print(f"Installed and authenticated to {profile['world']}. Use Connect.cmd to supervise a disposable campaign.")
         if args.choose_launch:
             answer = input("Connect automatically to this world when you launch SnowRunner through Steam? "
-                           "[y/N, Enter keeps current setting] ").strip().lower()
+                           "[Y enables, N disables, Enter keeps current setting] ").strip().lower()
             if answer in ("y","yes"):
                 enable_steam_start(home,profile)
+            elif answer in ("n","no"):
+                (home/"steam-start.ini").unlink(missing_ok=True)
+                print("Automatic Steam connections disabled.")
+            elif answer:
+                raise ValueError("Expected Y, N, or Enter. The automatic launch setting was preserved.")
     elif args.action == "install":
         game_closed()
         install(verify_game(args.game_bin), kit / "payload", home)
