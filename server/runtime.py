@@ -224,6 +224,10 @@ class Runtime:
             self.world = name
 
     def expire(self, now):
+        for player, binding in list(self.world_api.selected.items()):
+            if "startup_expires_at" in binding and binding["startup_expires_at"] <= now:
+                self.world_api.close(player)
+                self.event("session_expired")
         for player in list(self.sessions):
             if now - self.sessions[player]["last_heartbeat"] >= LEASE_SECONDS:
                 self.forget_session(player)
@@ -276,6 +280,8 @@ class Runtime:
             session.update(last_protocol=protocol, last_packet_at=now)
             if heartbeat:
                 session["last_heartbeat"] = now
+                if "startup_expires_at" in binding:
+                    binding["startup_expires_at"] = now + LEASE_SECONDS
                 if (binding.get("protocol_version") == 2 and "vehicle" in binding
                         and binding["vehicle_level"] != level):
                     binding.pop("vehicle")

@@ -11,6 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
@@ -60,9 +61,66 @@ class WorldAPITest(unittest.TestCase):
             conn.request("GET" if body is None else "POST",path,None if body is None else json.dumps(body),headers)
             res = conn.getresponse()
             data = res.read()
+            if status is None:
+                return res.status, json.loads(data)
             self.assertEqual(res.status,status)
             if status == 200:
                 return json.loads(data)
+
+    def test_concurrent_conditional_joins(self):
+        def offer():
+            return dict(world="first", if_idle=True, request_id=secrets.token_hex(16), protocol_versions=[2])
+
+        def race(bodies):
+            barrier = threading.Barrier(len(bodies))
+            def join(body):
+                barrier.wait(timeout=3)
+                return self.request("/world-session",body,status=None)
+            with ThreadPoolExecutor(max_workers=len(bodies)) as pool:
+                return list(pool.map(join,bodies))
+
+        same = offer()
+        results = race([same,same])
+        self.assertEqual(results[0],results[1])
+        self.assertEqual(results[0][0],200)
+        saved = results[0][1]
+        self.assertEqual(self.request("/world-session",dict(same,world="second"),status=None),
+                         (409, {"error":"request_conflict"}))
+        self.request("/world-session/leave",{},session=saved)
+        self.assertEqual(self.request("/world-session",same,status=None), (409,{"error":"request_retired"}))
+        a,b = offer(),offer()
+        competing = race([a,b])
+        self.assertEqual(sorted(code for code,_ in competing),[200,409])
+        self.assertIn((409,{"error":"session_occupied"}),competing)
+        self.stop()
+        self.start()
+        accepted = a if competing[0][0] == 200 else b
+        self.assertEqual(self.request("/world-session",accepted,status=None), (409,{"error":"request_retired"}))
+
+    def test_conditional_join_respects_manual_grants_and_legacy_heartbeat(self):
+        offer = dict(world="second",if_idle=True,request_id=secrets.token_hex(16))
+        manual = self.request("/world-session",{"world":"first"})
+        self.assertEqual(self.request("/world-session",offer,status=None), (409,{"error":"session_occupied"}))
+        self.request("/world-session/leave",{},session=manual)
+        now = time.time()
+        def heartbeat(key, when):
+            body = f"SRW2 driver {int(when)} {secrets.token_hex(16)} {self.level} -1 0".encode()
+            return self.runtime.packet(signed(key,body),when)
+        self.assertTrue(heartbeat(self.keys["driver"],now))
+        self.assertEqual(self.request("/world-session",offer,status=None), (409,{"error":"session_occupied"}))
+        with patch("world_api.time.time",return_value=now+16):
+            receipt = self.request("/world-session",offer)
+        self.assertTrue(heartbeat(bytes.fromhex(receipt["udp_key"]),now+25))
+        with patch("world_api.time.time",return_value=now+39):
+            self.assertEqual(self.request("/world-session",offer),receipt)
+        with patch("world_api.time.time",return_value=now+41):
+            self.assertEqual(self.request("/world-session",offer,status=None),(409,{"error":"request_retired"}))
+            fresh = dict(offer, request_id=secrets.token_hex(16))
+            self.request("/world-session",fresh)
+        with patch("world_api.time.time",return_value=now+72):
+            self.assertEqual(self.request("/world-session",fresh,status=None),(409,{"error":"request_retired"}))
+        for bad in (dict(offer,if_idle=False), dict(offer,request_id="x"), dict(offer,after_restart="a"*32)):
+            self.request("/world-session",bad,status=400)
 
     def test_selection_ownership_revisions_and_restart(self):
         worlds = self.request("/worlds")

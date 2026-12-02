@@ -1,4 +1,5 @@
 """Authenticated per-enrollment world selection and revisioned native vehicle checkpoints."""
+import hashlib
 import json
 import re
 import secrets
@@ -38,9 +39,13 @@ class WorldAPI:
                 identity TEXT NOT NULL, level TEXT NOT NULL, anchor TEXT NOT NULL,
                 revision INTEGER NOT NULL DEFAULT 0, checkpoint TEXT,
                 UNIQUE(world,owner,identity))""")
+            runtime.db.execute("""CREATE TABLE IF NOT EXISTS accepted_startup_requests (
+                enrollment TEXT NOT NULL, request_digest BLOB NOT NULL,
+                PRIMARY KEY(enrollment,request_digest)) WITHOUT ROWID""")
 
     def resolve(self, player, session):
         with self.runtime.lock:
+            self.runtime.expire(time.time())
             binding = self.selected.get(player)
             if not binding or not secrets.compare_digest(binding["session"].encode(), session.encode("utf8")):
                 raise StaleSession("stale_session")
@@ -53,6 +58,23 @@ class WorldAPI:
             self.runtime.wire_keys[player] = self.runtime.keys[player]
         else:
             self.runtime.wire_keys.pop(player, None)
+
+    def startup_retry(self, player, request_id, body):
+        """Return only the current receipt. Never resurrect a previously accepted request."""
+        r = self.runtime
+        r.expire(time.time())
+        active = self.selected.get(player)
+        if active and active.get("startup_request", {}).get("request_id") == request_id:
+            if active["startup_request"] != body:
+                raise Conflict("request_conflict")
+            return active["startup_receipt"]
+        used = r.db.execute("SELECT 1 FROM accepted_startup_requests WHERE enrollment=? AND request_digest=?",
+                            (r.enrollment(player), hashlib.sha256(request_id.encode()).digest())).fetchone()
+        if used:
+            raise Conflict("request_retired")
+        if active or player in r.sessions:
+            raise Conflict("session_occupied")
+        return None
 
     def handle(self, path, method, player, key, headers, body):
         r = self.runtime
@@ -70,8 +92,13 @@ class WorldAPI:
             if path == "/world-session":
                 renewing = isinstance(body, dict) and "after_restart" in body
                 negotiate = isinstance(body, dict) and "protocol_versions" in body
+                conditional = isinstance(body, dict) and "if_idle" in body
                 fields(body, {"world"} | ({"after_restart"} if renewing else set()) |
-                       ({"protocol_versions"} if negotiate else set()))
+                       ({"protocol_versions"} if negotiate else set()) |
+                       ({"if_idle", "request_id"} if conditional else set()))
+                if conditional and (renewing or body["if_idle"] is not True or
+                        not isinstance(body["request_id"], str) or not re.fullmatch("[0-9a-f]{32}",body["request_id"])):
+                    raise ValueError("Invalid conditional startup request")
                 protocol = 1
                 if negotiate:
                     offered = body["protocol_versions"]
@@ -92,17 +119,29 @@ class WorldAPI:
                     raise ValueError("Invalid world name")
                 if headers.get_all("X-World") not in (None,[name]):
                     raise Conflict("Wrong world")
+                if conditional:
+                    prior = self.startup_retry(player, body["request_id"], body)
+                    if prior is not None:
+                        return prior
                 record = dispatch(r.db, {"op":"get","world":name})
                 if "error" in record:
                     raise LookupError("World not found")
+                if conditional:
+                    digest = hashlib.sha256(body["request_id"].encode()).digest()
+                    with r.db:
+                        r.db.execute("INSERT INTO accepted_startup_requests VALUES (?,?)", (r.enrollment(player),digest))
                 self.close(player)
                 session = secrets.token_hex(16)
                 self.selected[player] = {"world":name,"session":session,"protocol_version":protocol}
                 r.wire_keys[player] = secrets.token_bytes(32)
-                return dict(world=name, revision=record["revision"], level=record["state"]["active_map"],
+                receipt = dict(world=name, revision=record["revision"], level=record["state"]["active_map"],
                             hour=record["state"]["clock_hour"], session=session, udp_key=r.wire_keys[player].hex(),
                             boot_id=self.boot_id, **({"protocol_version":protocol, "player_id":player_id(player, key)}
                                                     if negotiate else {}))
+                if conditional:
+                    self.selected[player].update(startup_request=body, startup_receipt=receipt,
+                                                 startup_expires_at=time.time()+30)
+                return receipt
             world = self.resolve(player, headers.get("X-Session",""))
             if headers.get_all("X-World") != [world]:
                 raise Conflict("Wrong world")
