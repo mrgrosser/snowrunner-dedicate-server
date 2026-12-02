@@ -235,6 +235,42 @@ def presence_keys(bind, user):
     return sorted(safe_label(key) for key in keys)
 
 
+class FriendGameInfo(c.Structure):
+    _fields_ = [("game", c.c_uint64), ("ip", c.c_uint32), ("port", c.c_uint16),
+                ("query_port", c.c_uint16), ("lobby", c.c_uint64)]
+
+
+def own_game_view(bind, mm, baseline_lobby=None):
+    ptr, u64 = c.c_void_p, c.c_uint64
+    user = bind("SteamAPI_SteamUser_v021", ptr)()
+    friends = bind("SteamAPI_SteamFriends_v017", ptr)()
+    if not user or not friends:
+        raise RuntimeError("Steam user/friends interface unavailable")
+    self_id = bind("SteamAPI_ISteamUser_GetSteamID", u64, ptr)(user)
+    if not self_id:
+        raise RuntimeError("Steam account unavailable")
+    info = FriendGameInfo()
+    pump = bind("SteamAPI_RunCallbacks", None)
+    for _ in range(20):
+        pump()
+        time.sleep(.05)
+    found = bind("SteamAPI_ISteamFriends_GetFriendGamePlayed", c.c_bool, ptr, u64,
+                 c.POINTER(FriendGameInfo))(friends, self_id, c.byref(info))
+    report = {"own_game_returned": bool(found), "own_presence_keys": presence_keys(bind, self_id)}
+    if found:
+        report.update(snowrunner_app=(info.game & 0xffffff) == APP_ID, lobby_exposed=bool(info.lobby),
+                      game_ip_exposed=bool(info.ip), game_port_exposed=bool(info.port),
+                      query_port_exposed=bool(info.query_port))
+        if baseline_lobby is not None:
+            report["same_as_initial_lobby"] = bool(baseline_lobby and info.lobby == baseline_lobby)
+        if info.lobby and report["snowrunner_app"]:
+            owner = bind("SteamAPI_ISteamMatchmaking_GetLobbyOwner", u64, ptr, u64)(mm, info.lobby)
+            report["local_is_owner"] = owner == self_id
+            if owner == self_id:
+                report["owned_lobby"] = describe_lobby(bind, mm, info.lobby)
+    return report, info.lobby if found else 0
+
+
 def inspect_invited_lobby(bind, mm, console_log):
     # Use only the latest SnowRunner invite accepted on this PC. Never print the URL.
     matches = re.findall(r"ExecuteSteamURL: \"steam://joinlobby/1465360/(\d+)/(\d+)",
@@ -270,7 +306,8 @@ def inspect_invited_lobby(bind, mm, console_log):
 
 
 def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, verify_association=False,
-        launch_own_lobby=None, open_own_invite=None, associate_endpoint=None, ping_endpoint=None):
+        launch_own_lobby=None, open_own_invite=None, associate_endpoint=None, ping_endpoint=None,
+        inspect_own_game=False):
     if associate_endpoint and not invite_friend:
         raise ValueError("An associated endpoint requires one explicitly selected Steam friend")
     steam = c.CDLL(str((bin_dir / "steam_api64.dll").resolve()))
@@ -303,6 +340,18 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, 
             else:
                 from steam_server_query import verify_private_server
             verify_private_server(bind, ping_endpoint)
+            return
+        if inspect_own_game:
+            baseline = None
+            previous = None
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                report, current = own_game_view(bind, mm, baseline)
+                if baseline is None:
+                    baseline = current
+                if report != previous:
+                    print(json.dumps(dict(utc_ms=time.time_ns() // 1_000_000, **report)), flush=True)
+                    previous = report
             return
         if inspect_log:
             print(json.dumps(inspect_invited_lobby(bind, mm, inspect_log)), flush=True)
@@ -380,6 +429,8 @@ def parse_arguments(argv=None):
     parser.add_argument("bin_dir", type=Path, help="SnowRunner/Sources/Bin")
     parser.add_argument("--seconds", type=int, default=180)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inspect-own-game", action="store_true",
+                      help="Read the local Steam account's current game endpoint flags and presence key names")
     mode.add_argument("--ping-private-server", type=private_endpoint, metavar="PRIVATE_IPV4:PORT",
                       help="Test the Steam server-browser query against an unlisted loopback control and the operator's LAN server")
     mode.add_argument("--invite-friend", action="append", help="Send one private invite to this exact display name")
@@ -408,4 +459,4 @@ if __name__ == "__main__":
     args = parse_arguments()
     run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited, args.verify_reader,
         args.verify_association, args.launch_own_lobby, args.open_own_invite, args.associate_endpoint,
-        args.ping_private_server)
+        args.ping_private_server, args.inspect_own_game)

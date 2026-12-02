@@ -2,6 +2,7 @@ import argparse
 import contextlib
 import ctypes
 import io
+import json
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +10,32 @@ from server import steam_lobby_probe as probe
 
 
 class AssociationTests(unittest.TestCase):
+    def test_self_game_discloses_only_flags_and_enumerates_only_own_lobby(self):
+        def game(friends, player, target):
+            self.assertEqual(player, 22)
+            info = target._obj
+            info.game, info.ip, info.lobby, info.port = probe.APP_ID, 123456, 1234, 12345
+            return True
+
+        for owner in (22, 33):
+            def bind(name, *signature):
+                return {
+                    "SteamAPI_SteamUser_v021": lambda: 1, "SteamAPI_SteamFriends_v017": lambda: 2,
+                    "SteamAPI_ISteamUser_GetSteamID": lambda _: 22, "SteamAPI_RunCallbacks": lambda: None,
+                    "SteamAPI_ISteamFriends_GetFriendGamePlayed": game,
+                    "SteamAPI_ISteamMatchmaking_GetLobbyOwner": lambda *_: owner,
+                }[name]
+
+            output = io.StringIO()
+            with patch.object(probe.time, "sleep"), patch.object(probe, "presence_keys", return_value=[]), \
+                 patch.object(probe, "describe_lobby", return_value={}) as describe, contextlib.redirect_stdout(output):
+                    report, _ = probe.own_game_view(bind, 3, baseline_lobby=1234)
+            self.assertTrue(report["game_ip_exposed"] and report["game_port_exposed"])
+            self.assertEqual(report["local_is_owner"], owner == 22)
+            self.assertEqual(describe.called, owner == 22)
+            self.assertTrue(report["same_as_initial_lobby"])
+            self.assertNotIn("1234", json.dumps(report))
+
     def test_command_requires_one_named_friend_and_private_address(self):
         endpoint = ["--associate-endpoint", "172.16.4.2:38622"]
         args = probe.parse_arguments(["bin", "--invite-friend", "My Friend", *endpoint])

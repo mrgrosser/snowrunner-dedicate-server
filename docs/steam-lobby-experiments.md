@@ -84,3 +84,24 @@ Run `python3 deployment/verify_native_lab.py --traffic` in the lab VM checkout b
 ```
 
 The probe first passes an ephemeral loopback endpoint to the licensed Steam API and observes a 25-byte `A2S_INFO` query. Its socket intentionally remains silent. Steam returned `ServerFailedToRespond` for that control and independently for the Docker endpoint. Over the final run the Docker UDP count rose from 1 to 2, authenticated packets stayed at 0, and the container start time stayed fixed. An earlier run also produced a failed callback against the lab and an increase from 0 to 1. An experimental loopback reply in the earlier run failed to establish a positive success-callback control, so only the observed outgoing request and actual failure callback qualify as controls. The lab's current UDP game port is reachable but supplies no recognized Steam server-browser response. The distinct-account private-lobby experiment above remains the stock world-entry test.
+
+### Stock main menu compared with a private host
+
+Real licensed session on build 26218478, December 2. The development loader was temporarily parked, and Windows module enumeration confirmed that the main-menu and hosting samples had no loaded project ASIs or local DirectInput proxy. An observer called `GetFriendGamePlayed` for the signed-in account only, queried rich-presence key names without values, and enumerated lobby fields only after checking that the local user owned the reported lobby. To reproduce, run the probe from a separate console while retail is at the main menu:
+
+```powershell
+& '<64-bit-python.exe>' .\server\steam_lobby_probe.py '<SnowRunner-Sources-Bin>' --inspect-own-game --seconds 240
+```
+
+The watcher publishes changes only. It compares the lobby ID to its first sample in memory and emits an equality flag. No IDs, presence values or server addresses are written by this report. With the observer running, the operator selected Start Co-op, the disposable Black River slot, Create Game, Private, four players and Start Co-op. Crossplay was off and the actual private host reached its garage. A separate one-shot (`--seconds 1`) sample there reproduced the same fields.
+
+| Public account or lobby observation | Retail main menu | Loaded private host |
+|---|---|---|
+| Current game is SnowRunner | Yes | Yes |
+| Locally owned lobby with four seats | Yes | Yes |
+| Enumerable lobby data fields | 0 | 0 |
+| Associated Steam game server | No | No |
+| Game IP, connection port, query port in the game record | All absent | All absent |
+| Rich-presence key names | `hydraUID` | `hydraUID` |
+
+During the observed menu-to-host transition, the watcher reported no change in lobby identity relative to its initial sample. After retail exited, the same observer saw the lobby disappear and then the presence key disappear approximately four seconds later. The probe itself was still running in SnowRunner's app context. Consequently, an owned four-seat lobby and the presence of this key can already exist before the player starts hosting a world. Those signals cannot distinguish these two phases on this build. Only the key name was compared. This run cannot establish whether its value or a private backend association changed. Retail's `BackendLog.txt` and `LegacyLog.txt` remained zero bytes in the loaded host, yielding no runtime counts for the host and guest state-machine names found in static assets. The host closed normally and the loader was restored byte-for-byte. [Valve's friends interface](https://partner.steamgames.com/doc/api/ISteamFriends#GetFriendGamePlayed)
