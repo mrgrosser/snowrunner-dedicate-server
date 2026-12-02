@@ -22,6 +22,7 @@ class StockSpawnGrantTest(unittest.TestCase):
                 issue(self.db, dispatch, nonce, pid, now)
         record = dispatch(self.db, {"op": "get", "world": WORLD})
         self.assertEqual(record["revision"], 1)
+        self.assertEqual(record["state"]["clock_hour"], 12)
         self.assertEqual(record["state"]["stock_spawn_grants"], {challenge: grant})
         next_grant = issue(self.db, dispatch, "b" * 32, 124, grant["expires_ms"])
         self.assertEqual(next_grant["revision"], 2)

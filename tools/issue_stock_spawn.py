@@ -22,7 +22,8 @@ def issue(db, dispatch, challenge, pid, now):
         raise ValueError("Invalid receiver challenge or process ID")
     record = dispatch(db, {"op": "get", "world": WORLD})
     revision = record.get("revision", 0)
-    state = record.get("state", {"active_map": LEVEL, "maps": {LEVEL: {"region": LEVEL, "discovery": {}}},
+    state = record.get("state", {"active_map": LEVEL, "clock_hour": 12,
+                                 "maps": {LEVEL: {"region": LEVEL, "discovery": {}}},
                                  "missions": {}, "entities": {}, "players": {}, "stock_spawn_grants": {}})
     if state["active_map"] != LEVEL or "stock_spawn_grants" not in state:
         raise ValueError("World is already in use for another purpose")

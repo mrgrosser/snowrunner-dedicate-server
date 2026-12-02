@@ -1,5 +1,15 @@
 # Resume here
 
+**The independent Linux/Windows lab is staged.** The code-lab container has its persistent `code_yard` world, a limited synthetic enrollment, a stable vehicle identity, a surveyed spawn 6 m from the real player, and the existing Black River recording. Windows was left authenticated and parked in the designated disposable slot. Recheck the process and a fresh receipt on resume. Private screenshots and before/during/after surveys are in the ignored `deployment/private/synth-retail` directory.
+
+**Exact next integration run.** Once a candidate game-side consumer can submit to the active game-managed spawn policy, launch that development build into the same disposable Black River world. Start independent chassis observation, then run the following on the VM:
+
+```sh
+sudo -n docker exec snowrunner-code-lab-server-1 env PYTHONPATH=/app/server PYTHONDONTWRITEBYTECODE=1 python -u /srv/data/development-synthetic-pickup/run_synthetic_lab.py park --hold-seconds 90
+```
+
+The stock 0.2.8 receiver has already completed this control trial. Its peer payload carries a project vehicle ID and pose. The CK1500 model is recorded in server diagnostics, and the data does not instantiate a native entity. Inspect the first physical truck produced by the candidate and its teardown when the fixture leaves. Only after passing that check use the fixture's `replay` action for the first five seconds of the existing drive. Keep the public deployment separate.
+
 **Native multiplayer lifecycle is the selected architecture.** Begin at the authenticated remote entity's first load, rather than adopting a Proving Grounds truck. The current retail guest initializes its native client and replication protocol from the same connection manager and uses the entity manager owned by that game session. A session endpoint or a Docker world ID by itself supplies none of those objects.
 
 **Next executable integration test.** In an authorized integration or developer build that can submit to the active session's spawn policy, submit one remote CK1500 descriptor for a separately authenticated peer. Let the stock entity load choose the physical factory. Observe the same network entity on the returned truck *before* the manager adds the truck, then verify its owner, model, level and physical registration. Remove the peer normally and check owner-scoped cleanup. Only after this entry-and-removal test passes, submit one body update to a fresh instance and verify movement and local-player independence. Current retail development inputs have no verified game-side submission point. There is no pending drive or second-PC step.

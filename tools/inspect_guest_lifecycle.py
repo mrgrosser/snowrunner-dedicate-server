@@ -10,12 +10,50 @@ from inspect_truck_pose_paths import ScriptModule, fields, has, modules
 SESSION = "game.game_modes.game_session"
 CLIENT = "network.mr_net_debug_client"
 MANAGER = "network.mr_net_entity_manager"
+CONNECTION = "network.mr_network_connection_manager"
+NATIVE = "network.mr_native_network"
+
+
+def verify_protocols(targets, client):
+    connection = ScriptModule(targets[CONNECTION])
+    owner = "MrNetworkConnectionManager"
+    member = connection.members[owner]
+    init = connection.body(owner, "Init")
+    host = (10, member["host"][2])
+    protocol = (10, member["clientProtocol"][2])
+    replication = (10, member["replication"][2])
+    add = (13, connection.foreign["MrNetHost", "AddProtocol"])
+    for item in (protocol, replication):
+        if not has(init, [(7, 0), item, (7, 0), host, (4, 1), add]):
+            raise ValueError("Host installation of a connection manager protocol changed")
+    link = (13, connection.foreign["MrNetGameClient", "SetReplication"])
+    if not has(init, [(7, 0), replication, (7, 0), protocol, (4, 1), link]):
+        raise ValueError("Game client no longer receives the installed replication instance")
+    if connection.body(owner, "GetReplicationProtocol") != [(7, 0), replication, (18, 1)]:
+        raise ValueError("Connection manager replication accessor changed")
+
+    policy = "MrNetReplicationSpawnPolicy"
+    native = ScriptModule(targets[NATIVE])
+    policy_api = native.members[policy]
+    events = {name for name, row in policy_api.items() if row[3] == 5}
+    operations = {name for name, row in policy_api.items() if row[3] == 1}
+    if events != {"OnSpawnAllowed", "OnAllInitialEntitiesSpawned"} or operations != {
+        "AddEntity", "DestroyEntity", "NotifyReadyToSpawn"
+    }:
+        raise ValueError("Spawn policy's declared script surface changed")
+    controller = "MrNetDebugClient"
+    ready = [(7, 0), (10, client.members[controller]["replication"][2]),
+             (10, client.foreign["MrNetProtocolReplication", "spawn"]), (4, 0),
+             (13, client.foreign[policy, "NotifyReadyToSpawn"])]
+    if not has(client.body(controller, "NotifyReadyToSpawn"), ready):
+        raise ValueError("Client spawn readiness no longer reaches its own replication policy")
 
 
 def verify(bundle):
-    targets = {name: raw for name, raw in modules(bundle) if name in (SESSION, CLIENT, MANAGER)}
+    targets = {name: raw for name, raw in modules(bundle) if name in (SESSION, CLIENT, MANAGER, CONNECTION, NATIVE)}
     session = ScriptModule(targets[SESSION])
     client = ScriptModule(targets[CLIENT])
+    verify_protocols(targets, client)
     members = session.members["GameSession"]
     owner = (10, members["host"][2])
     entity_manager = (10, members["netEntityManager"][2])
@@ -68,7 +106,7 @@ def main():
     with zipfile.ZipFile(args.initial_pak) as archive:
         for variant in ("release", "profile", "debug"):
             verify(archive.read(f"[ssl_cache]/initial_{variant}.sslbundle"))
-            print(f"{variant}: guest client inputs, manager identity and teardown paths verified")
+            print(f"{variant}: protocol installation, spawn readiness, guest inputs and teardown verified")
 
 
 if __name__ == "__main__":
