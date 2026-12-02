@@ -3,6 +3,7 @@
 
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 1;
+    SteamJsonApartment json;
     WSADATA data;
     if (WSAStartup(MAKEWORD(2,2), &data)) return 1;
     const fs::path dir(argv[1]);
@@ -18,6 +19,13 @@ int wmain(int argc, wchar_t** argv) {
         if (command == "connect-title") {
             level="level_main_menu";
             ok=link.open(dir,launch_id) && link.automatic && heartbeat(link,level);
+            if (ok) publish_status(dir,&link,level,true,std::nullopt,peers);
+        } else if (command == "choose-title") {
+            std::string target;
+            input >> target;
+            auto names = link.title_session ? link.title_session->worlds() : std::vector<std::string>{};
+            ok=level.starts_with("level_main_menu") && std::find(names.begin(),names.end(),target)!=names.end()
+                && link.select_world(target) && heartbeat(link,level);
             if (ok) publish_status(dir,&link,level,true,std::nullopt,peers);
         } else if (command == "expect-denied") {
             ok=!link.open(dir,launch_id);

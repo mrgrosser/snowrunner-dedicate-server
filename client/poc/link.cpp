@@ -15,6 +15,7 @@
 #include "sensor.hpp"
 #include "steam_grant.hpp"
 #include "peer_state.hpp"
+#include "world_picker.hpp"
 
 namespace fs = std::filesystem;
 namespace {
@@ -51,6 +52,8 @@ struct Link {
     Bytes key{};
     std::string player, world, vehicle, observation_id, assigned_level, entry_session;
     bool managed = false, full_pose = false, automatic = false;
+    std::unique_ptr<TitleSession> title_session;
+    std::string switch_id, switch_target;
     std::string verified_pid, verified_binding;
     long long clock_offset_ms = 0;
 
@@ -59,7 +62,7 @@ struct Link {
         if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
         SecureZeroMemory(key.data(), key.size());
     }
-    bool open(const fs::path& dir, std::string& launch_id) {
+    bool open(const fs::path& dir, std::string& launch_id, const std::string& chosen_world = {}) {
         const auto ini = dir / "connection.ini";
         auto get = [&](const wchar_t* name) {
             wchar_t buffer[512]{};
@@ -101,19 +104,24 @@ struct Link {
             GetPrivateProfileStringW(L"steam",L"scope",L"",consent,66,marker.c_str());
             auto scope = tag("steam-start-opt-in-v1 " + host + " " + port + " " + get(L"port") + " " + world + " " + player);
             if (scope.empty() || std::wstring(scope.begin(),scope.end()) != consent) return false;
+            if (!chosen_world.empty()) world = chosen_world;
             if (launch_id.empty()) launch_id = nonce();
             auto bearer = tag("checkpoint-v1");
             std::string subject="snowrunner-public-player-id-v1";
             subject.push_back('\0');
             auto public_player=tag(subject+player).substr(0,32);
             auto grant = request_steam_grant(dir,host,port,world,player,bearer,public_player,launch_id);
-            SecureZeroMemory(bearer.data(),bearer.size());
             if (grant.session.empty()) {
+                SecureZeroMemory(bearer.data(),bearer.size());
                 if (grant.reason == "request_retired") launch_id.clear();
                 return false;
             }
             managed=true;
             session=std::move(grant.session);
+            title_session = std::make_unique<TitleSession>();
+            title_session->directory=dir; title_session->host=host; title_session->port=port;
+            title_session->world=world; title_session->player=player; title_session->bearer=std::move(bearer);
+            title_session->public_player=public_player; title_session->session=session;
             entry_session = nonce(); // Public correlation value, independent of session credentials.
             if (!use_key(grant.udp_key)) return false;
             vehicle.clear(); verified_binding.clear(); verified_pid.clear(); observation_id.clear();
@@ -134,6 +142,27 @@ struct Link {
         DWORD wait = 300;
         return socket != INVALID_SOCKET && !setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
             reinterpret_cast<const char*>(&wait), sizeof(wait));
+    }
+    bool select_world(const std::string& target) {
+        if (!automatic || !title_session || target==world) return false;
+        if (!switch_target.empty() && switch_target!=target) return false;
+        switch_target=target;
+        if (switch_id.empty()) switch_id=nonce();
+        auto grant=title_session->select(target,switch_id);
+        if (grant.session.empty() && grant.reason.empty())
+            grant=title_session->select(target,switch_id); // Retry the same atomic transition after a lost response.
+        if (grant.session.empty()) {
+            if (!grant.reason.empty()) { switch_id.clear(); switch_target.clear(); }
+            return false;
+        }
+        if (!use_key(grant.udp_key)) return false;
+        world=target;
+        title_session->world=target;
+        SecureZeroMemory(title_session->session.data(),title_session->session.size());
+        title_session->session=std::move(grant.session);
+        assigned_level.clear(); full_pose=false; vehicle.clear(); entry_session=nonce();
+        switch_target.clear(); switch_id.clear();
+        return true;
     }
     bool use_key(std::string& secret) {
         if (!std::regex_match(secret, std::regex("[0-9a-f]{64}"))) return false;
@@ -287,7 +316,7 @@ bool heartbeat(Link& link, const std::string& level) {
     if (accepted) {
         link.assigned_level = target;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.5 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.6 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -310,6 +339,7 @@ bool send_pose(Link& link, const std::string& level, const ChassisPose& pose) {
 #ifndef SNOWRUNNER_TRANSPORT_FIXTURE
 DWORD WINAPI run(void*) {
     try {
+        SteamJsonApartment json;
         wchar_t path[32768]{};
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", path, 32768)) return 0;
         auto dir = fs::path(path) / "SnowRunnerDedicatedPOC";
@@ -328,6 +358,8 @@ DWORD WINAPI run(void*) {
         std::unique_ptr<Link> connection;
         fs::file_time_type loaded_config{};
         Peers peers;
+        WorldPicker picker;
+        std::string chosen_world;
         std::string previous, accepted_level, observed_level, launch_id;
         unsigned missed_heartbeats=0;
         ULONGLONG next_heartbeat = 0, next_config = 0, next_status = 0;
@@ -348,7 +380,10 @@ DWORD WINAPI run(void*) {
                     connection.reset();
                     peers = {}; accepted = false; accepted_level.clear();
                     auto fresh = std::make_unique<Link>();
-                    if (!error && fresh->open(dir,launch_id)) {
+                    if (modified != loaded_config && loaded_config != fs::file_time_type{}) {
+                        chosen_world.clear(); launch_id.clear();
+                    }
+                    if (!error && fresh->open(dir,launch_id,chosen_world)) {
                         connection = std::move(fresh);
                         loaded_config = modified;
                         missed_heartbeats=0;
@@ -385,6 +420,20 @@ DWORD WINAPI run(void*) {
                 } else peers = {};
             } else { accepted = false; accepted_level.clear(); peers = {}; }
             if (!pose) sensor.end_binding();
+            auto title = [&] {
+                return connection && connection->automatic && connection->title_session && accepted &&
+                       sensor.level().starts_with("level_main_menu");
+            };
+            picker.tick(title(),connection ? connection->world : "",[&] {
+                return title() ? connection->title_session->worlds() : std::vector<std::string>{};
+            },[&](const std::string& name) {
+                return connection->title_session->levels.at(name);
+            },[&](const std::string& target) {
+                if (!title() || !connection->select_world(target)) return false;
+                chosen_world=target; launch_id.clear(); peers={}; accepted=false;
+                accepted_level.clear(); next_heartbeat=0; missed_heartbeats=0;
+                return true;
+            });
             if (GetTickCount64() >= next_status) {
                 publish_status(dir, connection.get(), level, accepted, pose, peers);
                 next_status = GetTickCount64() + 500;

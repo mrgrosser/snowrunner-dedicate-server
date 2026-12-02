@@ -28,6 +28,9 @@ class NativeClient:
         try:
             reply = self.replies.get(timeout=4)
         except queue.Empty as exc:
+            status = self.process.poll()
+            if status is not None:
+                raise RuntimeError(f"Native transport fixture exited with code {status:#x}") from exc
             raise RuntimeError("Native transport test client timed out") from exc
         if reply != "ok":
             raise RuntimeError("Native transport test command failed: " + command.split()[0])
@@ -110,5 +113,15 @@ def verify_steam_start(fixture, managed_home, runtime):
             other.close()
         assert runtime.world_api.selected["test_guest"]["session"] == active
         assert "udp_key" not in (managed_home/"connection.ini").read_text()
+        from lan_world import change
+        with runtime.lock:
+            change(runtime.db, "title_alaska", "level_us_02_01", 8)
+        native.send("choose-title title_alaska")
+        switched = json.loads((managed_home/"native-state.json").read_bytes())
+        assert switched["authenticated"] and switched["world"] == "title_alaska"
+        assert switched["level"] == "level_main_menu" and switched["assigned_level"] == "level_us_02_01"
+        assert switched["entry_session"] != status["entry_session"]
+        assert runtime.world_api.selected["test_guest"]["session"] != active
+        assert "title_alaska" not in (managed_home/"connection.ini").read_text()
     finally:
         native.close()
