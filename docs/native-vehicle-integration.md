@@ -2,6 +2,8 @@
 
 ## Ownership request for an existing truck
 
+In all three shipped variants, `MakeLocalTruckAsShared` can keep an existing physical truck. Its create-from-truck branch uses the connection manager's peer ID and the original truck in `InitWithTruck`, sets the truck's network entity, and registers it with the replication spawn policy. This is evidence that the stock engine can adopt a truck without replacing its chassis. The ordinary creation callback that reaches this branch checks for a trailer. Its other checked callers act on the current vehicle, a garage exit, or a gateway transition. None supplied the independent parked CK1500 in the preserved session. The installed extension exposes neither this VM call nor a game-owned replication context. Verify the checked callers with `python tools/inspect_existing_truck_sharing.py <initial.pak>`.
+
 The installed release, profile and debug scripts expose `RequestTruckOwnership(globalId, cbSuccess)` on the game's network entity manager. The method looks up the supplied global ID in that manager, tests the returned object against null and can return early. On its send path it passes the same ID to the master through the ownership sync object. The lookup is an indexed read. This request accepts neither a physical truck reference nor a pose. The separately observed chassis and the Docker spawn receipt alone do not establish that this network lookup will succeed. Run `python tools/inspect_retained_ownership.py <initial.pak>` against the installed base archive to check the actual argument and branch flow.
 
 ## Stock placement in a running simulation
