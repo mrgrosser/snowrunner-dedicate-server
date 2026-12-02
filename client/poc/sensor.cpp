@@ -60,6 +60,74 @@ bool Sensor::initialize() {
     return found != 0;
 }
 
+#ifdef TEST_PREPLACED_REPLICA
+std::optional<Sensor::Actor> Sensor::parked_actor(const std::array<int,4>& spawn,
+                                                  const std::array<double,9>& orientation,
+                                                  const std::optional<Actor>& bound) const {
+    // Walk the local truck's live post-simulation listener table. Never call a listener.
+    auto control = read<uintptr_t>(image_ + 0x2a93bf8);
+    if (!class_is(image_,control,".?AVTRUCK_CONTROL@combine@@")) return {};
+    auto local = read<uintptr_t>(control+8);
+    if (!local || local != last_truck_ || !body_offset_) return {};
+    auto action = read<uintptr_t>(local+104);
+    if (!class_is(image_,action,".?AVcombineTruckAction@combine@@") || read<uintptr_t>(action+48)!=local) return {};
+    auto world = read<uintptr_t>(action+16);
+    if (!class_is(image_,world,".?AVhkpWorld@@")) return {};
+    struct Table { uintptr_t items; uint32_t count, flags; bool operator==(const Table&) const = default; };
+    auto table = read<Table>(world+504);
+    if (!table.items || !table.count || table.count>(table.flags & 0x3fffffff) ||
+        (table.flags & 0x3fffffff)>1024) return {};
+    std::vector<uintptr_t> entries(table.count);
+    if (!read_bytes(table.items,entries.data(),entries.size()*sizeof(uintptr_t))) return {};
+    auto local_listener = read<uintptr_t>(local+112);
+    if (!class_is(image_,local_listener,".?AVcombineTruckPostSimulationListener@combine@@") ||
+        read<uintptr_t>(local_listener+8)!=action ||
+        std::find(entries.begin(),entries.end(),local_listener)==entries.end()) return {};
+    auto local_chassis = read<uintptr_t>(local+body_offset_);
+    if (!class_is(image_,local_chassis,".?AVhkpRigidBody@@")) return {};
+    std::optional<Actor> result;
+    for (auto listener : entries) {
+        if (listener==local_listener || !class_is(image_,listener,".?AVcombineTruckPostSimulationListener@combine@@")) continue;
+        auto other_action = read<uintptr_t>(listener+8);
+        if (!class_is(image_,other_action,".?AVcombineTruckAction@combine@@") ||
+            read<uintptr_t>(other_action+16)!=world) continue;
+        auto truck = read<uintptr_t>(other_action+48);
+        if (!truck || truck==local || read<uintptr_t>(truck+104)!=other_action ||
+            read<uintptr_t>(truck+112)!=listener) continue;
+        auto chassis = read<uintptr_t>(truck+1488);
+        if (!class_is(image_,chassis,".?AVhkpRigidBody@@") ||
+            chassis==local_chassis) continue;
+        Actor found{world,truck,listener,other_action,chassis};
+        if (bound) {
+            if (found!=*bound) continue;
+        } else {
+            std::array<float,16> pose{};
+            if (!read_bytes(chassis+0x170,pose.data(),sizeof(pose))) continue;
+            double distance=std::hypot(pose[12]-spawn[0]/1000.,pose[13]-spawn[1]/1000.,pose[14]-spawn[2]/1000.);
+            if (!std::isfinite(distance) || distance>.25) continue;
+            double squared_error=0;
+            for (int axis=0;axis<9;++axis) {
+                double difference=orientation[axis]-pose[axis/3*4+axis%3];
+                squared_error+=difference*difference;
+            }
+            if (!(squared_error<=.01)) continue;
+        }
+        if (result) return {};
+        result=found;
+    }
+    std::vector<uintptr_t> after(table.count);
+    if (!result || read<Table>(world+504)!=table || !read_bytes(table.items,after.data(),after.size()*sizeof(uintptr_t))
+        || entries!=after || read<uintptr_t>(control+8)!=local || read<uintptr_t>(result->truck+1488)!=result->chassis
+        || read<uintptr_t>(result->action+48)!=result->truck || read<uintptr_t>(result->action+16)!=world
+        || read<uintptr_t>(result->truck+112)!=result->listener || read<uintptr_t>(result->listener+8)!=result->action
+        || read<uintptr_t>(result->truck+104)!=result->action
+        || read<uintptr_t>(local+104)!=action || read<uintptr_t>(action+16)!=world
+        || read<uintptr_t>(action+48)!=local || read<uintptr_t>(local+112)!=local_listener
+        || read<uintptr_t>(local_listener+8)!=action || read<uintptr_t>(local+body_offset_)!=local_chassis) return {};
+    return result;
+}
+#endif
+
 std::string Sensor::level() const {
     auto manager = read<uintptr_t>(level_slot_);
     if (!manager) return {};

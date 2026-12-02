@@ -1,5 +1,9 @@
 # Resume here
 
+**Operation Two Trucks, next executable test.** The existing Black River save has a controlled CK1500 outside the garage and a separate, mission-associated CK1500 roughly 580 m away. The independent reader found no active physics world on the second chassis during the garage-side trial. For a borrowed-actor test, first identify a second permitted CK1500 within 30 m in the same active physics world. Keep both parked, photograph them together, and check both chassis against the designated slot. Then launch the opt-in development build and run `deployment/verify_code_lab.py` with `--preplaced-reader` and the existing local reader directory. The test admits one authenticated remote entity at that exact parked pose, checks that the extension acquires and releases the actor reference, and verifies that the local truck remains selected. Only a successful running-game trial supplies binding evidence.
+
+**Movement dependency.** Independently of obtaining a nearby truck, locate an engine-owned execution context that accepts the target truck and an absolute transform. The retail loader uses `ForceMoveTruckKeepingWheelsHeight` on a newly created truck; the normal mission-restart factory can destroy or replace an objective truck. Neither supplies the extension with a verified callable dispatcher in Black River. Use the existing recordings only after a stationary target passes a one-metre movement and settling check. [Factory and placement evidence](docs/native-vehicle-integration.md)
+
 ## Operation Playable POC
 
 | Workstream | Executable action | Acceptance |

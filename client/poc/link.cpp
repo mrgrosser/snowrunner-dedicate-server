@@ -278,6 +278,49 @@ struct Peers {
     }
 };
 
+#ifdef TEST_PREPLACED_REPLICA
+// This lab-only association borrows an existing vehicle. Releasing it leaves its normal game ownership intact.
+struct PreplacedBinding {
+    std::optional<Sensor::Actor> actor;
+    std::string entry, player, vehicle;
+    std::string retired_entry, retired_vehicle;
+    void update(Sensor& sensor, const Link* link, const Peers& peers, bool playable, const fs::path& dir) {
+        std::optional<Sensor::Actor> found;
+        std::string scope,owner,id;
+        // Operator supplies this permit only after a saved CK1500 and a distinct live chassis match.
+        std::error_code ec;
+        auto permit=dir/"preplaced-pickup.txt";
+        if (playable && link && link->world=="code_yard" && link->full_pose &&
+                fs::file_size(permit,ec)<=256 && !ec) {
+            std::ifstream file(permit);
+            std::string extra;
+            std::array<int,4> parked{};
+            if (file>>scope>>owner>>id>>parked[0]>>parked[1]>>parked[2] && !(file>>extra)
+                    && scope==link->entry_session && !scope.empty() && owner!=link->player) {
+                auto i=peers.receipts.find(owner);
+                if (i!=peers.receipts.end() && !id.empty() && id==i->second.sample.vehicle &&
+                    std::abs(utc_ms()+link->clock_offset_ms-i->second.sample.timestamp_ms)<=2000) {
+                    const auto& pose=i->second.sample.pose;
+                    bool same=actor && entry==scope && player==owner && vehicle==id;
+                    bool retired=retired_entry==scope && retired_vehicle==id;
+                    if (!retired && (same || (pose[0]==parked[0] && pose[1]==parked[1] && pose[2]==parked[2])))
+                        found=sensor.parked_actor(parked,i->second.sample.orientation,same ? actor : std::nullopt);
+                }
+            }
+        }
+        if (found!=actor || (found && (scope!=entry || owner!=player || id!=vehicle))) {
+            if (actor) {
+                // A replacement at exactly the same place still needs an independent witness.
+                retired_entry=entry; retired_vehicle=vehicle;
+                log_state(dir,"Released preplaced actor association, entity="+vehicle);
+            }
+            if (found) log_state(dir,"Bound distinct preplaced physics actor, owner="+owner+" entity="+id);
+        }
+        actor=found; entry=scope; player=owner; vehicle=id;
+    }
+};
+#endif
+
 template<typename T> void json_array(std::ostream& out, const T& data) {
     out << '[';
     for (size_t i = 0; i < data.size(); ++i) { if (i) out << ','; out << data[i]; }
@@ -389,6 +432,9 @@ DWORD WINAPI run(void*) {
         fs::file_time_type loaded_config{};
         Peers peers;
         WorldPicker picker;
+#ifdef TEST_PREPLACED_REPLICA
+        PreplacedBinding replica;
+#endif
         std::string chosen_world;
         std::string previous, accepted_level, observed_level, launch_id;
         unsigned missed_heartbeats=0;
@@ -451,6 +497,9 @@ DWORD WINAPI run(void*) {
                 } else peers = {};
             } else { accepted = false; accepted_level.clear(); peers = {}; }
             if (!pose) sensor.end_binding();
+#ifdef TEST_PREPLACED_REPLICA
+            replica.update(sensor,connection.get(),peers,pose && accepted && level=="level_us_01_01",dir);
+#endif
             auto title = [&] {
                 return connection && connection->automatic && connection->title_session && accepted &&
                        sensor.level().starts_with("level_main_menu");

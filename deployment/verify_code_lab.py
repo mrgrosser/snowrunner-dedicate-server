@@ -20,7 +20,7 @@ from manager import enable_steam_start, validated
 from verify_transport import NativeClient, verify_owned_pair
 
 
-def verify(ssh, fixture, pair=False, retail_capture=None):
+def verify(ssh, fixture, pair=False, retail_capture=None, preplaced_reader=None):
     container = "snowrunner-code-lab-server-1"
     def read_config(name):
         return subprocess.check_output([*ssh, "sudo", "-n", "docker", "exec", container,
@@ -90,6 +90,11 @@ def verify(ssh, fixture, pair=False, retail_capture=None):
         require(config["world"] != world, "Expected distinct origin and destination worlds")
         invitation = manage("codes/issue", dict(world=world, access="private", player=player, ttl_seconds=120))
         cleanup.callback(manage, "codes/revoke", dict(code_id=invitation["code_id"]))
+        if preplaced_reader:
+            sys.path.insert(0,str(client_dir.parent/"tools"))
+            from verify_preplaced_actor import run
+            run(preplaced_reader,config,invitation["code"],context)
+            return
         if retail_capture:
             import os
             sys.path.insert(0,str(client_dir.parent/"tools"))
@@ -122,7 +127,8 @@ if __name__ == "__main__":
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--pair", action="store_true", help="Verify two native transports, independent entity IDs, a turn and removal")
     mode.add_argument("--retail-capture",type=Path, help="Replay a recorded Black River drive to the parked registered retail receiver")
+    mode.add_argument("--preplaced-reader",type=Path,help="Test binding in the opt-in development build using the independent minimap reader directory")
     args = parser.parse_args()
     verify(["ssh", "-i", str(args.identity), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
             "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + str(args.known_hosts),
-            args.ssh_host], args.fixture,args.pair,args.retail_capture)
+            args.ssh_host], args.fixture,args.pair,args.retail_capture,args.preplaced_reader)
