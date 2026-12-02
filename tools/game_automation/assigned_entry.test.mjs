@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { enterAssignedCampaign } from "./assigned_entry.mjs";
+
+function fixture() {
+    const context = {
+        permit:{player:"tester",world:"testing",level:"level_us_01_01",slot:2},
+        verifySave(){}, gamePid:()=>7,
+        receipt() { return {authenticated:true, entry_session:"a".repeat(32), game_pid:7, player:"tester",
+            captured_at_ms:Date.now()-1, world:"testing", assigned_level:"level_us_01_01", level:this.level}; },
+        level:"level_main_menu_us"
+    };
+    const actions=[];
+    const game = {current:{window:{id:1}}, connect:async()=>({state:"title",focused:true,id:"fresh"}),
+        waitFor:async()=>({state:"driving",focused:true}),
+        async step(action,id,guard) {
+            if (this.before) this.before(action);
+            guard(this.current.window);
+            actions.push(action);
+            const state = {start:"main",loadGame:"slots",loadCampaign:"loading"}[action];
+            if (state === "loading") context.level="level_us_01_01";
+            return {state,focused:true,id:"fresh"};
+        }};
+    return {game,context,actions};
+}
+test("the assigned map must be witnessed after all three ordinary UI transitions", async()=>{
+    const {game,context,actions}=fixture();
+    const result=await enterAssignedCampaign(game,context);
+    assert.deepEqual(actions,["start","loadGame","loadCampaign"]);
+    assert.equal(result.level,context.permit.level);
+});
+test("assignment or file changed during the picker preflight cancels before the selection",async()=>{
+    for (const kind of ["world","grant","file","pid","assigned","stale"]) {
+        const {game,context,actions}=fixture();
+        const read=context.receipt.bind(context);
+        game.before=action=>{
+            if(action!=="loadCampaign") return;
+            if(kind==="file") context.verifySave=()=>{ throw Error("different campaign"); };
+            if(kind==="pid") context.gamePid=()=>9;
+            if(kind==="world") context.receipt=()=>({...read(),world:"another"});
+            if(kind==="grant") context.receipt=()=>({...read(),entry_session:"c".repeat(32)});
+            if(kind==="assigned") context.receipt=()=>({...read(),assigned_level:"level_us_02_01"});
+            if(kind==="stale") context.receipt=()=>({...read(),captured_at_ms:Date.now()-10000});
+        };
+        await assert.rejects(enterAssignedCampaign(game,context));
+        assert.deepEqual(actions,["start","loadGame"]);
+    }
+});
+test("an already active campaign is never interrupted",async()=>{
+    const {game,context,actions}=fixture();
+    game.connect=async()=>({state:"driving",focused:true,id:"fresh"});
+    await assert.rejects(enterAssignedCampaign(game,context),/title or main/);
+    assert.deepEqual(actions,[]);
+});
+
+test("a map sensor on a loading screen cannot prove playable arrival",async()=>{
+    const {game,context}=fixture();
+    game.waitFor=async()=>({state:"loading",focused:true});
+    await assert.rejects(enterAssignedCampaign(game,context),/playable screen/);
+});

@@ -11,6 +11,17 @@ internal static class Foreground
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
 
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    public static uint GameProcess(string windowId)
+    {
+        if (!Matches(windowId, false)) return 0;
+        var hwnd = new IntPtr(long.Parse(windowId, CultureInfo.InvariantCulture));
+        uint pid;
+        return GetWindowThreadProcessId(hwnd, out pid) != 0 && GetForegroundWindow() == hwnd ? pid : 0;
+    }
+
     public static bool Matches(string windowId, bool steam)
     {
         long id;

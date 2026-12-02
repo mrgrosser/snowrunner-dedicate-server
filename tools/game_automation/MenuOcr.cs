@@ -113,6 +113,10 @@ internal static class MenuOcr
                 Console.Write(Foreground.Matches(args[1], args[0] == "--steam-foreground") ? "true" : "false");
                 return 0;
             }
+            if (args.Length == 2 && args[0] == "--game-pid") {
+                Console.Write(Foreground.GameProcess(args[1]));
+                return 0;
+            }
             if (args.Length != 0) return 2;
             Console.Write(Recognize().GetAwaiter().GetResult());
             return 0;

@@ -296,7 +296,7 @@ export class GameAutomation {
 
     // One action per cell, after inspecting the screenshot and OCR report.
     // Unknown screens and protected dialogs have no outgoing input.
-    async step(name, observationId) {
+    async step(name, observationId, checkAssignment) {
         const route = routes[name], current = this.current;
         if (!route || !current || Date.now() - current.observedAt > 30000 ||
             !current.focused || current.shot.id !== observationId ||
@@ -330,6 +330,7 @@ export class GameAutomation {
         const point = targetPoint(fresh.page);
         if (point && Math.hypot(point.x - expectedPoint.x, point.y - expectedPoint.y) > 3)
             throw new Error("Visible control moved. Reobserve.");
+        if (checkAssignment) checkAssignment(fresh.window);
         if (!this.foreground(fresh.window)) throw new Error("Foreground changed before input.");
         this.pending = { name, attempt, from: current.state };
         this.current = null;
