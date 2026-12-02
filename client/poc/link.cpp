@@ -253,7 +253,7 @@ bool heartbeat(Link& link, const std::string& level) {
                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
     if (accepted) {
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.2 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.3 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -294,11 +294,15 @@ DWORD WINAPI run(void*) {
         std::unique_ptr<Link> connection;
         fs::file_time_type loaded_config{};
         Peers peers;
-        std::string previous, accepted_level;
+        std::string previous, accepted_level, observed_level;
         ULONGLONG next_heartbeat = 0, next_config = 0, next_status = 0;
         bool accepted = false;
         for (;;) {
             auto level = sensor.level();
+            if (level != observed_level) {
+                sensor.end_binding();
+                observed_level = level;
+            }
             std::optional<ChassisPose> pose;
             std::string status = "Waiting for a loaded map";
             if (GetTickCount64() >= next_config) {
@@ -335,6 +339,7 @@ DWORD WINAPI run(void*) {
                     if (sensor.level() != level) { pose.reset(); peers = {}; }
                 } else peers = {};
             } else { accepted = false; accepted_level.clear(); peers = {}; }
+            if (!pose) sensor.end_binding();
             if (GetTickCount64() >= next_status) {
                 publish_status(dir, connection.get(), level, accepted, pose, peers);
                 next_status = GetTickCount64() + 500;

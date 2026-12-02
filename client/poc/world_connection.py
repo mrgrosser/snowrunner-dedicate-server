@@ -97,6 +97,7 @@ class Connection:
         self.last_file_hash = None
         self.proof = None
         self.active = None
+        self.last_generation = None
         self.started_ns = time.time_ns()
         self.cfg["observation_id"] = secrets.token_hex(16)
         self.cfg.pop("vehicle", None)
@@ -260,6 +261,9 @@ class Connection:
         if self.state.get("association_version") != 1:
             self.archive_binding()
             return
+        if (self.state.get("awaiting_rebind") or
+                (self.args.truck and self.args.truck != self.state.get("identity"))):
+            return
         raw = self.stable_bytes()
         if raw is None:
             raise ValueError("The registered map or vehicle save is unavailable for safe restore.")
@@ -269,6 +273,9 @@ class Connection:
         server = self.cached
         target = server.get("checkpoint")
         if target and not same_pose(local, target):
+            if (self.state.get("last_capture") and server["revision"] != self.state.get("revision")
+                    and not same_pose(local, self.state["last_capture"])):
+                raise ValueError("The saved truck and server checkpoint both changed. Both copies were preserved.")
             if any(target[k] != local[k] for k in ("identity","map","anchor")):
                 raise ValueError("Server pose refers to another truck or anchor.")
             updated, _ = translate(raw, local["identity"], local["anchor"], target["position"], target["orientation"])
@@ -313,8 +320,12 @@ class Connection:
             self.detach()
             return
         generation = (receipt["game_pid"], receipt["binding"])
-        if self.active and self.active[:2] != generation:
+        if self.last_generation and self.last_generation != generation:
+            self.state["awaiting_rebind"] = True
+            self.save()
+            self.proof = None
             self.detach()
+        self.last_generation = generation
         if (self.snapshot_ns <= self.started_ns or
                 abs(receipt["captured_at_ms"] - self.snapshot_ns//1000000) > 10000):
             return
@@ -338,6 +349,7 @@ class Connection:
                 self.archive_binding()
             self.cfg.update(verified_pid=str(generation[0]), verified_binding=str(generation[1]))
             self.register(raw, identity)
+            self.state.pop("awaiting_rebind", None)
             self.state["association_version"] = 1
             self.save()
             self.active = key
@@ -350,6 +362,9 @@ class Connection:
             self.cached = self.api("vehicles/checkpoint")
             self.publish(self.state["pending"]["target"])
         if not same_pose(target, self.cached.get("checkpoint")):
+            prior = self.state.get("revision")
+            if prior is not None and self.cached["revision"] != prior:
+                raise ValueError("The vehicle checkpoint advanced independently. Both copies were preserved.")
             self.publish(target)
         self.state.update(last_capture=target, revision=self.cached["revision"], campaign_hash=campaign_hash)
         self.save()

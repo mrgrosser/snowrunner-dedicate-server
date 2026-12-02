@@ -1,7 +1,15 @@
 #include "peer_state.hpp"
+#include "sensor.hpp"
 #include <cstdlib>
 
 int main() {
+    ChassisBinding chassis;
+    auto initial = chassis.observe(1, 2);
+    if (!initial || chassis.observe(1, 2) != initial || chassis.observe(3, 2) == initial) return EXIT_FAILURE;
+    auto switched = chassis.observe(3, 2);
+    chassis.release(); // Garage or map transition followed by address reuse.
+    auto deployed = chassis.observe(3, 2);
+    if (deployed == switched || chassis.observe(3, 4) == deployed) return EXIT_FAILURE;
     const auto list = peer_state::roster("peers driver_two guest", "driver_one");
     if (!list || list->size() != 2 || list->front() != "driver_two") return EXIT_FAILURE;
     if (!peer_state::roster("peers", "one") || peer_state::roster("peers one", "one") ||

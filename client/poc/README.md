@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server Windows client 0.2.2
+# SnowRunner Dedicated Server Windows client 0.2.3
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 

@@ -81,7 +81,6 @@ std::optional<ChassisPose> Sensor::pose() {
     if (truck_changed || !body_offset_ ||
         !class_is(image_, read<uintptr_t>(truck + body_offset_), ".?AVhkpRigidBody@@")) {
         last_truck_ = truck;
-        if (truck_changed) last_body_ = 0;
         body_offset_ = 0;
         std::array<uintptr_t, 512> members{};
         if (!read_bytes(truck, members.data(), sizeof(members))) return {};
@@ -113,7 +112,6 @@ std::optional<ChassisPose> Sensor::pose() {
         result.wire[n] = static_cast<int>(std::lround(matrix[12+n] * 1000.0));
     }
     result.wire[3] = static_cast<int>(std::lround(std::atan2(matrix[0], matrix[2]) * 18000.0 / std::acos(-1.0)));
-    if (body != last_body_) { last_body_ = body; ++binding_; }
-    result.binding = binding_;
+    result.binding = binding_.observe(truck, body);
     return result;
 }

@@ -128,6 +128,67 @@ class WorldConnectionTest(unittest.TestCase):
         self.assertNotIn("verified_binding", conn.cfg)
         self.assertNotIn("verified_pid", conn.cfg)
 
+    def test_garage_and_changed_generation_suspend_restore_until_rebound(self):
+        conn = self.connect()
+        self.witness(conn)
+        # The manager samples the garage before the next deployment.
+        self.witness(conn, orientation=None)
+        self.assertIsNone(conn.active)
+        self.witness(conn, self.moved, binding=2, position_m=[300,20,100])
+        self.assertTrue(conn.state["awaiting_rebind"])
+        parked = self.connect()
+        self.assertEqual(parked.map_file.read_bytes(), self.moved)
+        self.witness(parked,self.moved,binding=2)
+        self.assertNotIn("awaiting_rebind", parked.state)
+        self.assertEqual(self.revision,2)
+
+    def test_switch_to_another_saved_identity_keeps_separate_checkpoints(self):
+        records = {}
+        def scoped_api(conn, route, body=None):
+            if route == "vehicles/unbind":
+                return {}
+            if route == "vehicles/register":
+                vid = body["identity"]*2
+                return records.setdefault(vid, {"vehicle":vid, "revision":0, "checkpoint":None})
+            record = records[conn.cfg["vehicle"]]
+            if body:
+                self.assertEqual(body["expected_revision"],record["revision"])
+                self.assertEqual(body["target"]["identity"]*2,record["vehicle"])
+                record.update(checkpoint=body["target"], revision=record["revision"]+1)
+            return record.copy()
+        with patch.object(Connection,"api",scoped_api):
+            conn = self.connect()
+            self.witness(conn)
+            first = conn.state["vehicle"]
+            self.witness(conn,map_bytes(190, uid=2),binding=2)
+            second = conn.state["vehicle"]
+            self.assertNotEqual(first,second)
+            self.assertEqual(records[first]["revision"],1)
+            self.assertEqual(records[first]["checkpoint"]["position"][0],100)
+            self.assertEqual(records[second]["checkpoint"]["position"][0],190)
+            self.assertEqual(len(list((self.home/"backups").glob("binding-*.json"))),1)
+
+    def test_map_change_and_requested_other_truck_do_not_restore(self):
+        conn = self.connect()
+        self.witness(conn)
+        self.witness(conn,self.moved,level="level_us_02_01")
+        self.assertIsNone(conn.active)
+        self.args.truck = "f"*16
+        self.assertEqual(self.connect().map_file.read_bytes(),self.moved)
+        self.assertEqual(self.revision,1)
+
+    def test_divergent_local_and_remote_poses_are_preserved_on_reconnect(self):
+        conn = self.connect()
+        self.witness(conn)
+        conn.map_file.write_bytes(self.moved)
+        identity, = candidates(self.base)
+        self.checkpoint = saved_target(map_bytes(160),identity,self.level)
+        self.revision += 1
+        with self.assertRaisesRegex(ValueError, "both changed"):
+            self.connect()
+        self.assertEqual(conn.map_file.read_bytes(),self.moved)
+        self.assertEqual(self.revision,2)
+
     def test_capture_reconnect_restores_position_and_orientation_with_backup(self):
         conn = self.connect()
         self.assertEqual(self.revision, 0)

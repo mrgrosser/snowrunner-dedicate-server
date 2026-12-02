@@ -124,6 +124,9 @@ def main():
             manager.enter()
             assert "vehicle" not in manager.state
             manager.map_file.write_bytes(raw_map)
+            stamp = time.time_ns()
+            os.utime(manager.map_file, ns=(stamp, stamp))
+            assert manager.map_file.stat().st_mtime_ns > manager.started_ns
             for unused in range(2):
                 time.sleep(.55)
                 receipt = dict(world="testing",player=player["player"],level=level,authenticated=True,
