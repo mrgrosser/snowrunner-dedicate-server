@@ -10,7 +10,15 @@ export SR_GAME_BIND="${LAB_GAME_BIND:-127.0.0.1}" SR_ADMIN_BIND=127.0.0.1
 export SR_WORLD=native_lab SR_UDP_PORT=38622 SR_HTTPS_PORT=38623 SR_ADMIN_PORT=8180
 export SR_DATA_VOLUME=snowrunner-native-lab-world SR_CONFIG_VOLUME=snowrunner-native-lab-config
 . ./deployment/compose.sh
-lab() { compose --env-file /dev/null -p snowrunner-native-lab "$@"; }
+# sudo may clear exported variables. Pass only the lab configuration to Compose.
+lab_env=$(mktemp)
+trap 'rm -f "$lab_env"' EXIT
+for key in SR_GIT_REVISION SR_PUBLIC_HOST SR_GAME_BIND SR_ADMIN_BIND SR_WORLD SR_UDP_PORT SR_HTTPS_PORT SR_ADMIN_PORT SR_DATA_VOLUME SR_CONFIG_VOLUME; do
+    value=$(printenv "$key")
+    case "$value" in ''|*[!A-Za-z0-9_.:-]*) echo "Invalid lab value for $key" >&2; exit 2 ;; esac
+    printf '%s=%s\n' "$key" "$value" >> "$lab_env"
+done
+lab() { compose --env-file "$lab_env" -p snowrunner-native-lab "$@"; }
 case "${1:-}" in
     up) lab config --quiet && lab up --build --detach --wait --wait-timeout 120 server ;;
     check) lab exec -T server python deployment/healthcheck.py ;;
