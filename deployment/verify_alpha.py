@@ -21,7 +21,7 @@ def player_exchange(sock, key, player, level, offset, protocol, args):
     return exchange(sock, key, protocol, player, level, args, offset)
 
 
-def verify(host, admin_port, ca, token, restart_timeout, snapshots=False):
+def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restart=None):
     tls = ssl.create_default_context(cafile=str(ca))
     admin = {"Authorization": "Bearer " + token.read_text().strip(), "Content-Type": "application/json"}
 
@@ -97,6 +97,8 @@ def verify(host, admin_port, ca, token, restart_timeout, snapshots=False):
             del auth[header]
         if restart_timeout:
             print("Checkpoint committed. Waiting for Docker restart.", flush=True)
+            if restart:
+                restart()
             deadline = time.monotonic() + restart_timeout
             while time.monotonic() < deadline:
                 try:

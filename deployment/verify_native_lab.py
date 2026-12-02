@@ -1,0 +1,35 @@
+"""Run on the Docker VM to verify the loopback native lab across a real container restart."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+from verify_alpha import verify
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    docker = ["docker"]
+    if subprocess.run([*docker, "info"], capture_output=True).returncode:
+        docker = ["sudo", "-n", *docker]
+    ids = subprocess.check_output([*docker, "ps", "-q", "--filter",
+        "label=com.docker.compose.project=snowrunner-native-lab", "--filter",
+        "label=com.docker.compose.service=server"], text=True).split()
+    if len(ids) != 1:
+        raise RuntimeError("Expected exactly one running native lab server")
+    inside = [*docker, "exec", ids[0]]
+    with tempfile.TemporaryDirectory() as directory:
+        token, ca = [Path(directory) / name for name in ("admin.token", "host.pem")]
+        for destination in (token, ca):
+            destination.write_bytes(subprocess.check_output([*inside, "cat", "/srv/config/" + destination.name]))
+        def restart():
+            subprocess.run(["sh", "deployment/native-lab.sh", "restart"], cwd=root, check=True)
+        verify("127.0.0.1", 8180, ca, token, 60, snapshots=True, restart=restart)
+    check = "import sqlite3; print(sqlite3.connect('file:/srv/data/world.sqlite?mode=ro',uri=True).execute('PRAGMA integrity_check').fetchall())"
+    result = subprocess.check_output([*inside, "python", "-c", check], text=True).strip()
+    if result != "[('ok',)]":
+        raise RuntimeError("Lab database integrity check failed")
+    print("Lab SQLite integrity check passed.")
+
+
+if __name__ == "__main__":
+    main()
