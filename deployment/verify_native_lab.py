@@ -23,7 +23,8 @@ def main():
             destination.write_bytes(subprocess.check_output([*inside, "cat", "/srv/config/" + destination.name]))
         def restart():
             subprocess.run(["sh", "deployment/native-lab.sh", "restart"], cwd=root, check=True)
-        verify("127.0.0.1", 8180, ca, token, 60, snapshots=True, restart=restart)
+        game_host = subprocess.check_output([*inside, "printenv", "SR_PUBLIC_HOST"], text=True).strip()
+        verify(game_host, 8180, ca, token, 60, snapshots=True, restart=restart, admin_host="127.0.0.1")
     check = "import sqlite3; print(sqlite3.connect('file:/srv/data/world.sqlite?mode=ro',uri=True).execute('PRAGMA integrity_check').fetchall())"
     result = subprocess.check_output([*inside, "python", "-c", check], text=True).strip()
     if result != "[('ok',)]":

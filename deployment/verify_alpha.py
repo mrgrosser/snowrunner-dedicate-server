@@ -21,12 +21,12 @@ def player_exchange(sock, key, player, level, offset, protocol, args):
     return exchange(sock, key, protocol, player, level, args, offset)
 
 
-def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restart=None):
+def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restart=None, admin_host=None):
     tls = ssl.create_default_context(cafile=str(ca))
     admin = {"Authorization": "Bearer " + token.read_text().strip(), "Content-Type": "application/json"}
 
     def manage(path, data=None):
-        return request(tls, host, admin_port, "/api/" + path, admin, data)
+        return request(tls, admin_host or host, admin_port, "/api/" + path, admin, data)
 
     with ExitStack() as cleanup:
         peers = []

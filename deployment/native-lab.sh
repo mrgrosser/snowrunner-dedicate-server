@@ -9,6 +9,14 @@ export SR_PUBLIC_HOST="${LAB_PUBLIC_HOST:-127.0.0.1}"
 export SR_GAME_BIND="${LAB_GAME_BIND:-127.0.0.1}" SR_ADMIN_BIND=127.0.0.1
 export SR_WORLD=native_lab SR_UDP_PORT=38622 SR_HTTPS_PORT=38623 SR_ADMIN_PORT=8180
 export SR_DATA_VOLUME=snowrunner-native-lab-world SR_CONFIG_VOLUME=snowrunner-native-lab-config
+# An operator may persist the VM's LAN address in the private deployment directory.
+# A separate config volume provisions a matching certificate on first LAN startup.
+if [ -f deployment/private/lab-ipv4 ]; then
+    IFS= read -r address < deployment/private/lab-ipv4
+    python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.argv[1]); sys.exit(not (a.is_private and not (a.is_loopback or a.is_unspecified or a.is_link_local)))' "$address"
+    export SR_GAME_BIND="$address" SR_PUBLIC_HOST="$address"
+    export SR_CONFIG_VOLUME=snowrunner-native-lab-config-lan
+fi
 . ./deployment/compose.sh
 # sudo may clear exported variables. Pass only the lab configuration to Compose.
 lab_env=$(mktemp)
