@@ -265,6 +265,23 @@ class WorldConnectionTest(unittest.TestCase):
         self.witness(conn)
         self.assertEqual(conn.state["campaign_hash"], hashlib.sha256(conn.campaign.read_bytes()).hexdigest())
 
+    def test_adjacent_records_do_not_merge_two_trucks_separated_by_550_metres(self):
+        from inspect_saves import decode_map
+        from compare_truck_motion import MODEL
+        from parked_truck import translate
+        first = decode_map(self.base)
+        second = decode_map(map_bytes(650, uid=2))
+        for other_model in (MODEL, b"example_truck\0"):
+            other = second.replace(struct.pack("<H",len(MODEL))+MODEL,
+                                   struct.pack("<H",len(other_model))+other_model)
+            body = first + other
+            raw = struct.pack("<I",len(body)) + zlib.compress(body) + b"test"
+            identity, = candidates(self.base)
+            self.assertEqual(candidates(raw)[identity], candidates(self.base)[identity])
+            target = saved_target(raw,identity,self.level)
+            updated, _ = translate(raw,identity,target["anchor"],[110,20,100],target["orientation"])
+            self.assertEqual(decode_map(updated)[len(first):],other)
+
     def test_empty_registered_slot_is_never_staged_for_another_world(self):
         conn = self.connect()
         conn.campaign.unlink()

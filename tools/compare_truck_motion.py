@@ -14,6 +14,22 @@ from inspect_saves import decode_map
 MODEL = b"chevrolet_ck1500\0"
 GUID = re.compile(rb"\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}\0")
 MATRIX = struct.Struct("<16f")
+MODEL_NAME = re.compile(rb"[a-zA-Z0-9_.-]{1,128}\0")
+
+
+def frame_limit(data, first_frame, limit):
+    """End the scan at the next positively identified named descriptor, including another model."""
+    for name in MODEL_NAME.finditer(data, first_frame, limit):
+        header = name.start() - 2
+        if header < first_frame or name.end() + 2 > len(data):
+            continue
+        if struct.unpack_from("<H", data, header)[0] != len(name[0]):
+            continue
+        tag_length, = struct.unpack_from("<H", data, name.end())
+        guid = name.end() + 2 + tag_length
+        if data[guid:guid + 2] == b"\x27\0" and GUID.match(data, guid + 2):
+            return header
+    return limit
 
 
 def candidates(raw, starts=None):
@@ -38,7 +54,9 @@ def candidates(raw, starts=None):
             starts[identity] = start
         # Search a bounded window following the descriptor. Matrix candidates
         # are provisional until they track the player's measured movement.
-        for offset in range(guid.end(), min(len(data) - MATRIX.size + 1, start + 4096)):
+        last_start = min(len(data) - MATRIX.size, start + 4095)
+        end = frame_limit(data, guid.end(), min(len(data), last_start + MATRIX.size))
+        for offset in range(guid.end(), end - MATRIX.size + 1):
             frame = MATRIX.unpack_from(data, offset)
             if frame[3:12:4] != (0, 0, 0) or abs(frame[15] - 1) > 1e-5:
                 continue
