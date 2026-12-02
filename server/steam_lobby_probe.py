@@ -1,6 +1,8 @@
 """Private Steam lobby discovery experiment for the licensed Windows installation."""
 import argparse
 import ctypes as c
+from contextlib import nullcontext
+import ipaddress
 import json
 import os
 import re
@@ -35,8 +37,23 @@ class LobbyGameCreated(c.Structure):
     _fields_ = [("lobby", c.c_uint64), ("server", c.c_uint64), ("ip", c.c_uint32), ("port", c.c_uint16)]
 
 
-def association_control(bind, mm, lobby, seconds, steam_exe=None, open_invite=False):
-    """Advertise an ephemeral loopback socket in the probe's own private lobby."""
+def private_endpoint(raw):
+    try:
+        host, port_text = raw.rsplit(":", 1)
+        address = ipaddress.IPv4Address(host)
+        if not re.fullmatch(r"[0-9]{1,5}", port_text):
+            raise ValueError
+        port = int(port_text)
+        if not 1 <= port <= 65535 or not any(address in ipaddress.ip_network(block)
+                for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+            raise ValueError
+    except ValueError:
+        raise argparse.ArgumentTypeError("Expected an RFC 1918 IPv4 address and UDP port 1..65535") from None
+    return int(address), port
+
+
+def association_control(bind, mm, lobby, seconds, steam_exe=None, open_invite=False, endpoint=None):
+    """Set and verify an association in the probe's own newly created private lobby."""
     ptr, u64, integer = c.c_void_p, c.c_uint64, c.c_int
     user = bind("SteamAPI_SteamUser_v021", ptr)()
     if not user:
@@ -56,10 +73,13 @@ def association_control(bind, mm, lobby, seconds, steam_exe=None, open_invite=Fa
     observed = False
     join_requested = False
     packets = 0
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.setblocking(False)
-        address, port = 0x7f000001, listener.getsockname()[1]
+    with (nullcontext() if endpoint else socket.socket(socket.AF_INET, socket.SOCK_DGRAM)) as listener:
+        if listener is None:
+            address, port = endpoint
+        else:
+            listener.bind(("127.0.0.1", 0))
+            listener.setblocking(False)
+            address, port = 0x7f000001, listener.getsockname()[1]
         set_server(mm, lobby, address, port, 0)
         if steam_exe:
             args = ([f"steam://joinlobby/{APP_ID}/{lobby}/{self_id}"] if open_invite else
@@ -81,11 +101,14 @@ def association_control(bind, mm, lobby, seconds, steam_exe=None, open_invite=Fa
                             join_requested = True
                 finally:
                     free(pipe)
-            try:
-                listener.recvfrom(65535)
-                packets += 1
-            except BlockingIOError:
-                pass
+            if listener is not None:
+                try:
+                    listener.recvfrom(65535)
+                    packets += 1
+                except BlockingIOError:
+                    pass
+            elif observed:
+                break
             time.sleep(.025)
         ip, numeric_port, server_id = c.c_uint32(), c.c_uint16(), u64()
         associated = get_server(mm, lobby, c.byref(ip), c.byref(numeric_port), c.byref(server_id))
@@ -94,7 +117,7 @@ def association_control(bind, mm, lobby, seconds, steam_exe=None, open_invite=Fa
                       "probe_received_matching_join_request": join_requested,
                       "local_presence_key_names_unchanged": before == presence_keys(bind, self_id),
                       "lobby_after": describe_lobby(bind, mm, lobby),
-                      "udp_datagrams": packets}), flush=True)
+                      "udp_datagrams": None if endpoint else packets}), flush=True)
     if not exact or not observed:
         raise RuntimeError("Missing independent association readback or matching Steam callback")
 
@@ -121,6 +144,8 @@ def observe_peer(bind, mm, lobby, guest, seconds, verify):
     event = Callback()
     local_control = False
     connected = False
+    member_entered = False
+    p2p_requested = False
     previous = None
     deadline = time.monotonic() + seconds
     try:
@@ -130,12 +155,14 @@ def observe_peer(bind, mm, lobby, guest, seconds, verify):
                 try:
                     if event.kind == 1202 and event.size >= 8:
                         if c.c_uint64.from_address(event.data).value == guest:
+                            p2p_requested = True
                             connected = accept(net, guest)
-                            print(f"Invited peer requested Steam P2P; accepted={connected}", flush=True)
+                            print(f"utc_ms={time.time_ns() // 1_000_000} Invited peer requested Steam P2P; accepted={connected}", flush=True)
                     elif event.kind == 506 and event.size >= 28:
                         change = LobbyMemberChange.from_address(event.data)
                         if change.lobby == lobby and change.member == guest:
-                            print(f"Invited lobby member state flags={change.flags}", flush=True)
+                            member_entered |= bool(change.flags & 1)
+                            print(f"utc_ms={time.time_ns() // 1_000_000} Invited lobby member state flags={change.flags}", flush=True)
                     elif event.kind == 507 and event.size >= 16:
                         target, author = (u64 * 2).from_address(event.data)
                         if target == lobby and author == guest:
@@ -155,7 +182,7 @@ def observe_peer(bind, mm, lobby, guest, seconds, verify):
                         packet = c.create_string_buffer(max(1, size.value))
                         sender = u64()
                         if read(net, packet, len(packet), c.byref(size), c.byref(sender), channel) and sender.value == guest:
-                            print(f"Invited peer packet: channel={channel} bytes={size.value}", flush=True)
+                            print(f"utc_ms={time.time_ns() // 1_000_000} Invited peer packet: channel={channel} bytes={size.value}", flush=True)
             time.sleep(0.05)
     finally:
         if connected:
@@ -164,6 +191,9 @@ def observe_peer(bind, mm, lobby, guest, seconds, verify):
         raise RuntimeError("Missing local lobby callback control")
     if verify:
         print("Local lobby message callback verified", flush=True)
+    if guest:
+        print(json.dumps({"observer_saw_guest_enter": member_entered,
+                          "observer_saw_guest_legacy_p2p_request": p2p_requested}), flush=True)
 
 
 def describe_lobby(bind, mm, lobby):
@@ -240,7 +270,9 @@ def inspect_invited_lobby(bind, mm, console_log):
 
 
 def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, verify_association=False,
-        launch_own_lobby=None, open_own_invite=None):
+        launch_own_lobby=None, open_own_invite=None, associate_endpoint=None):
+    if associate_endpoint and not invite_friend:
+        raise ValueError("An associated endpoint requires one explicitly selected Steam friend")
     steam = c.CDLL(str((bin_dir / "steam_api64.dll").resolve()))
 
     def bind(name, result, *arguments):
@@ -322,10 +354,12 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, 
                        == invite_friend.casefold()]
             if len(matches) != 1:
                 raise RuntimeError("Expected exactly one matching Steam friend")
+            if associate_endpoint:
+                association_control(bind, mm, lobby, 10, endpoint=associate_endpoint)
             invite = bind("SteamAPI_ISteamMatchmaking_InviteUserToLobby", c.c_bool, ptr, u64, u64)
             if not invite(mm, lobby, matches[0]):
                 raise RuntimeError("Steam declined the invitation request")
-            print("Steam accepted the invitation request", flush=True)
+            print(f"utc_ms={time.time_ns() // 1_000_000} Steam accepted the invitation request", flush=True)
             guest = matches[0]
         observe_peer(bind, mm, lobby, guest, seconds, verify_reader)
     finally:
@@ -334,12 +368,12 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, 
         bind("SteamAPI_Shutdown", None)()
 
 
-if __name__ == "__main__":
+def parse_arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bin_dir", type=Path, help="SnowRunner/Sources/Bin")
     parser.add_argument("--seconds", type=int, default=180)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--invite-friend", help="Send one private invite to this exact display name")
+    mode.add_argument("--invite-friend", action="append", help="Send one private invite to this exact display name")
     mode.add_argument("--inspect-invited", type=Path, help="Read latest accepted SnowRunner lobby from this Steam console log")
     mode.add_argument("--verify-reader", action="store_true", help="Set and read a diagnostic field on a disposable probe lobby")
     mode.add_argument("--verify-association", action="store_true", help="Verify an isolated loopback game-server association on an owned private lobby")
@@ -347,8 +381,21 @@ if __name__ == "__main__":
                       help="Run the association control and start retail with +connect_lobby for this newly created lobby")
     mode.add_argument("--open-own-invite", type=Path, metavar="STEAM_EXE",
                       help="Open the Steam join URL for this newly created private lobby on its owner's PC")
-    args = parser.parse_args()
+    parser.add_argument("--associate-endpoint", type=private_endpoint, metavar="PRIVATE_IPV4:PORT",
+                        help="Verify the operator's private UDP server association before the single friend's invite")
+    args = parser.parse_args(argv)
+    if args.invite_friend:
+        if len(args.invite_friend) != 1 or not args.invite_friend[0].strip():
+            parser.error("Supply exactly one nonempty --invite-friend")
+        args.invite_friend = args.invite_friend[0]
+    if args.associate_endpoint and not args.invite_friend:
+        parser.error("--associate-endpoint requires --invite-friend")
     if args.seconds <= 0:
         parser.error("Duration must be positive")
+    return args
+
+
+if __name__ == "__main__":
+    args = parse_arguments()
     run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited, args.verify_reader,
-        args.verify_association, args.launch_own_lobby, args.open_own_invite)
+        args.verify_association, args.launch_own_lobby, args.open_own_invite, args.associate_endpoint)
