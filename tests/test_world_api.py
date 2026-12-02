@@ -97,6 +97,35 @@ class WorldAPITest(unittest.TestCase):
         accepted = a if competing[0][0] == 200 else b
         self.assertEqual(self.request("/world-session",accepted,status=None), (409,{"error":"request_retired"}))
 
+    def test_atomic_title_world_selection(self):
+        offer = dict(world="first", if_idle=True, request_id=secrets.token_hex(16), protocol_versions=[2])
+        old = self.request("/world-session",offer)
+        choose = dict(world="second",request_id=secrets.token_hex(16))
+        route = "/world-session/switch"
+        def beat(grant, level):
+            now = time.time()
+            msg = f"SRW2 driver {int(now)} {secrets.token_hex(16)} {level} -1 0".encode()
+            return self.runtime.packet(signed(bytes.fromhex(grant["udp_key"]),msg),now)
+        self.request(route, choose, session=old, status=409)
+        self.assertTrue(beat(old,self.level))
+        self.request(route, choose, session=old, status=409)
+        self.assertTrue(beat(old,"level_main_menu_us19"))
+        self.request(route, dict(choose,world="absent"), session=old, status=404)
+        self.request(route, choose, session=old, player="reader", status=401)
+        self.request(route, choose, session=old, world="second", status=409)
+        self.assertEqual(self.request("/world-snapshot",session=old)["world"],"first")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a,b = list(pool.map(lambda _:self.request(route,choose,session=old),range(2)))
+        self.assertEqual(a,b)
+        self.assertEqual((a["player_id"],a["world"],a["hour"]),(old["player_id"],"second",5))
+        self.assertNotEqual(a["udp_key"],old["udp_key"])
+        self.assertIsNone(beat(old,self.level))
+        self.assertTrue(beat(a,self.level))
+        self.request(route,dict(choose,request_id=secrets.token_hex(16)),session=old,status=401)
+        self.assertEqual(self.request("/world-snapshot",session=a)["world"],"second")
+        self.request("/world-session/leave",{},session=a)
+        self.request(route,choose,session=old,status=401)
+
     def test_conditional_join_respects_manual_grants_and_legacy_heartbeat(self):
         offer = dict(world="second",if_idle=True,request_id=secrets.token_hex(16))
         manual = self.request("/world-session",{"world":"first"})

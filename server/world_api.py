@@ -12,7 +12,7 @@ from world_snapshot import PROTOCOL_VERSIONS, player_id
 
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
           "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
-          "/world-snapshot":"GET"}
+          "/world-snapshot":"GET", "/world-session/switch":"POST"}
 
 
 class Conflict(ValueError):
@@ -76,6 +76,62 @@ class WorldAPI:
             raise Conflict("session_occupied")
         return None
 
+    def grant(self, player, key, record, protocol, negotiated, startup):
+        name = record["world"]
+        r = self.runtime
+        session = secrets.token_hex(16)
+        wire_key = secrets.token_bytes(32)
+        receipt = dict(world=name, revision=record["revision"], level=record["state"]["active_map"],
+                       hour=record["state"]["clock_hour"], session=session, udp_key=wire_key.hex(),
+                       boot_id=self.boot_id)
+        binding = dict(world=name, session=session, protocol_version=protocol)
+        if negotiated:
+            receipt.update(protocol_version=protocol, player_id=player_id(player, key))
+        if startup:
+            digest = hashlib.sha256(startup["request_id"].encode()).digest()
+            with r.db:
+                inserted = r.db.execute("INSERT OR IGNORE INTO accepted_startup_requests VALUES (?,?)",
+                                        (r.enrollment(player),digest))
+                if inserted.rowcount != 1:
+                    raise Conflict("request_retired")
+            binding.update(startup_request=startup, startup_receipt=receipt, startup_expires_at=time.time()+30)
+        self.close(player)
+        self.selected[player] = binding
+        r.wire_keys[player] = wire_key
+        return receipt
+
+    def switch(self, player, key, headers, body):
+        fields(body, {"world","request_id"})
+        target, nonce = body["world"], body["request_id"]
+        if (not isinstance(target,str) or not re.fullmatch("[a-z0-9_-]{1,32}",target)
+                or not isinstance(nonce,str) or not re.fullmatch("[0-9a-f]{32}",nonce)):
+            raise ValueError("Invalid world switch")
+        source = headers.get_all("X-World") or []
+        session = headers.get_all("X-Session") or []
+        if len(source) != 1 or len(session) != 1:
+            raise StaleSession("stale_session")
+        r = self.runtime
+        r.expire(time.time())
+        binding = self.selected.get(player, {})
+        predecessor = (source[0], session[0])
+        if binding.get("switched_from") == predecessor and binding.get("startup_request") == body:
+            return binding["startup_receipt"]
+        if self.resolve(player, session[0]) != source[0]:
+            raise Conflict("wrong_world")
+        presence = r.sessions.get(player, {})
+        if ("startup_request" not in binding or binding["protocol_version"] != 2
+                or not presence.get("managed") or presence.get("world") != source[0]
+                or not presence["level"].startswith("level_main_menu")):
+            raise Conflict("switch_requires_title_session")
+        if target == source[0]:
+            raise Conflict("already_selected")
+        record = dispatch(r.db, {"op":"get","world":target})
+        if "error" in record:
+            raise LookupError("World not found")
+        receipt = self.grant(player, key, record, 2, True, body)
+        self.selected[player]["switched_from"] = predecessor
+        return receipt
+
     def handle(self, path, method, player, key, headers, body):
         r = self.runtime
         with r.lock:
@@ -88,7 +144,10 @@ class WorldAPI:
                 for name, rev, raw in r.db.execute("SELECT id,revision,state FROM worlds ORDER BY id"):
                     state = json.loads(raw)
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
-                return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS)}
+                return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS),
+                        "capabilities":["title_world_switch_v1"]}
+            if path == "/world-session/switch":
+                return self.switch(player, key, headers, body)
             if path == "/world-session":
                 renewing = isinstance(body, dict) and "after_restart" in body
                 negotiate = isinstance(body, dict) and "protocol_versions" in body
@@ -126,22 +185,7 @@ class WorldAPI:
                 record = dispatch(r.db, {"op":"get","world":name})
                 if "error" in record:
                     raise LookupError("World not found")
-                if conditional:
-                    digest = hashlib.sha256(body["request_id"].encode()).digest()
-                    with r.db:
-                        r.db.execute("INSERT INTO accepted_startup_requests VALUES (?,?)", (r.enrollment(player),digest))
-                self.close(player)
-                session = secrets.token_hex(16)
-                self.selected[player] = {"world":name,"session":session,"protocol_version":protocol}
-                r.wire_keys[player] = secrets.token_bytes(32)
-                receipt = dict(world=name, revision=record["revision"], level=record["state"]["active_map"],
-                            hour=record["state"]["clock_hour"], session=session, udp_key=r.wire_keys[player].hex(),
-                            boot_id=self.boot_id, **({"protocol_version":protocol, "player_id":player_id(player, key)}
-                                                    if negotiate else {}))
-                if conditional:
-                    self.selected[player].update(startup_request=body, startup_receipt=receipt,
-                                                 startup_expires_at=time.time()+30)
-                return receipt
+                return self.grant(player, key, record, protocol, negotiate, body if conditional else None)
             world = self.resolve(player, headers.get("X-Session",""))
             if headers.get_all("X-World") != [world]:
                 raise Conflict("Wrong world")

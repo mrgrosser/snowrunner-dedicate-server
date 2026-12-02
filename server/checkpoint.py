@@ -142,7 +142,9 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             self.world = active_world()
             sessions = self.headers.get_all("X-Session")
             catalog = world_api is not None and self.path == "/worlds" and self.command == "GET"
-            if sessions is not None and not catalog:
+            # A switch validates the current grant or an exact retry of its predecessor under one lock.
+            switching = world_api is not None and self.path == "/world-session/switch" and self.command == "POST"
+            if sessions is not None and not catalog and not switching:
                 try:
                     if world_api is None or len(sessions) != 1:
                         raise StaleSession("stale_session")
@@ -152,7 +154,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                     return False
             expected = self.headers.get_all("X-World")
             selecting = world_api is not None and self.path == "/world-session" and self.command == "POST"
-            if expected is not None and not selecting and not catalog and expected != [self.world]:
+            if expected is not None and not selecting and not catalog and not switching and expected != [self.world]:
                 self.send_error(409, "Selected world differs from requested world")
                 return False
             self.scope = {"world": self.world} if expected else {}
