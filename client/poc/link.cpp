@@ -13,6 +13,7 @@
 #include <sstream>
 #include <vector>
 #include "sensor.hpp"
+#include "steam_grant.hpp"
 #include "peer_state.hpp"
 
 namespace fs = std::filesystem;
@@ -49,7 +50,7 @@ struct Link {
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     Bytes key{};
     std::string player, world, vehicle, observation_id;
-    bool managed = false, full_pose = false;
+    bool managed = false, full_pose = false, automatic = false;
     std::string verified_pid, verified_binding;
     long long clock_offset_ms = 0;
 
@@ -58,7 +59,7 @@ struct Link {
         if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
         SecureZeroMemory(key.data(), key.size());
     }
-    bool open(const fs::path& dir) {
+    bool open(const fs::path& dir, std::string& launch_id) {
         const auto ini = dir / "connection.ini";
         auto get = [&](const wchar_t* name) {
             wchar_t buffer[512]{};
@@ -84,17 +85,39 @@ struct Link {
         if (!observation_id.empty() && !std::regex_match(observation_id, std::regex("[0-9a-f]{32}")))
             return false;
         managed = get(L"require_session") == "1" || !session.empty() || !scoped_key.empty();
-        if (managed && !std::regex_match(session, std::regex("[0-9a-f]{32}"))) return false;
+        auto marker = dir / "steam-start.ini";
+        automatic = session.empty() && scoped_key.empty() && fs::is_regular_file(marker);
         if (!vehicle.empty() && !std::regex_match(vehicle, std::regex("[0-9a-f]{32}"))) return false;
-        auto secret = managed ? scoped_key : get(L"key");
-        SecureZeroMemory(scoped_key.data(), scoped_key.size());
-        if (!std::regex_match(secret, std::regex("[0-9a-f]{64}")) ||
-            !std::regex_match(player, std::regex("[a-z0-9_-]{1,32}")) ||
+        if (!std::regex_match(player, std::regex("[a-z0-9_-]{1,32}")) ||
             !std::regex_match(world, std::regex("[A-Za-z0-9_-]{1,64}"))) return false;
-        for (size_t i = 0; i < key.size(); ++i) key[i] = static_cast<unsigned char>(std::stoul(secret.substr(i*2, 2), nullptr, 16));
-        SecureZeroMemory(secret.data(), secret.size());
         if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr,
                                         BCRYPT_ALG_HANDLE_HMAC_FLAG) < 0) return false;
+        auto secret = (automatic || !managed) ? get(L"key") : scoped_key;
+        SecureZeroMemory(scoped_key.data(), scoped_key.size());
+        if (!use_key(secret)) return false;
+        if (automatic) {
+            const auto host=get(L"host"), port=get(L"https_port");
+            wchar_t consent[66]{};
+            GetPrivateProfileStringW(L"steam",L"scope",L"",consent,66,marker.c_str());
+            auto scope = tag("steam-start-opt-in-v1 " + host + " " + port + " " + get(L"port") + " " + world + " " + player);
+            if (scope.empty() || std::wstring(scope.begin(),scope.end()) != consent) return false;
+            if (launch_id.empty()) launch_id = nonce();
+            auto bearer = tag("checkpoint-v1");
+            std::string subject="snowrunner-public-player-id-v1";
+            subject.push_back('\0');
+            auto public_player=tag(subject+player).substr(0,32);
+            auto grant = request_steam_grant(dir,host,port,world,player,bearer,public_player,launch_id);
+            SecureZeroMemory(bearer.data(),bearer.size());
+            if (grant.session.empty()) {
+                if (grant.reason == "request_retired") launch_id.clear();
+                return false;
+            }
+            managed=true;
+            session=std::move(grant.session);
+            if (!use_key(grant.udp_key)) return false;
+            vehicle.clear(); verified_binding.clear(); verified_pid.clear(); observation_id.clear();
+        }
+        if (managed && !std::regex_match(session,std::regex("[0-9a-f]{32}"))) return false;
         addrinfo hint{}, *addresses = nullptr;
         hint.ai_family = AF_INET;
         hint.ai_socktype = SOCK_DGRAM;
@@ -110,6 +133,13 @@ struct Link {
         DWORD wait = 300;
         return socket != INVALID_SOCKET && !setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
             reinterpret_cast<const char*>(&wait), sizeof(wait));
+    }
+    bool use_key(std::string& secret) {
+        if (!std::regex_match(secret, std::regex("[0-9a-f]{64}"))) return false;
+        for (size_t i=0; i<key.size(); ++i)
+            key[i] = static_cast<unsigned char>(std::stoul(secret.substr(i*2,2),nullptr,16));
+        SecureZeroMemory(secret.data(),secret.size());
+        return true;
     }
     std::string tag(const std::string& body) {
         Bytes digest{};
@@ -253,7 +283,7 @@ bool heartbeat(Link& link, const std::string& level) {
                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
     if (accepted) {
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.3 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.4 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -294,7 +324,8 @@ DWORD WINAPI run(void*) {
         std::unique_ptr<Link> connection;
         fs::file_time_type loaded_config{};
         Peers peers;
-        std::string previous, accepted_level, observed_level;
+        std::string previous, accepted_level, observed_level, launch_id;
+        unsigned missed_heartbeats=0;
         ULONGLONG next_heartbeat = 0, next_config = 0, next_status = 0;
         bool accepted = false;
         for (;;) {
@@ -313,9 +344,12 @@ DWORD WINAPI run(void*) {
                     connection.reset();
                     peers = {}; accepted = false; accepted_level.clear();
                     auto fresh = std::make_unique<Link>();
-                    if (!error && fresh->open(dir)) {
+                    if (!error && fresh->open(dir,launch_id)) {
                         connection = std::move(fresh);
                         loaded_config = modified;
+                        missed_heartbeats=0;
+                    } else if (fresh->automatic) {
+                        next_config = GetTickCount64()+10000;
                     }
                 }
             }
@@ -327,6 +361,13 @@ DWORD WINAPI run(void*) {
                     next_heartbeat = GetTickCount64() + 1500;
                     accepted_level = level;
                     accepted = heartbeat(link, level);
+                    if (link.automatic && !accepted && ++missed_heartbeats >= 3) {
+                        connection.reset();
+                        next_config = GetTickCount64()+10000;
+                        peers={}; accepted_level.clear(); sensor.end_binding();
+                        continue;
+                    }
+                    if (accepted) missed_heartbeats=0;
                 }
                 status = accepted ? "Authenticated map " + level : "No authenticated reply for configured world";
                 if (accepted && !level.starts_with("level_main_menu")) {

@@ -8,15 +8,21 @@ int wmain(int argc, wchar_t** argv) {
     const fs::path dir(argv[1]);
     Link link;
     Peers peers;
-    const std::string level = "level_us_01_01";
-    std::string line;
+    std::string level = "level_us_01_01";
+    std::string line, launch_id;
     while (std::getline(std::cin, line)) {
         std::istringstream input(line);
         std::string command;
         input >> command;
         bool ok = false;
-        if (command == "connect") {
-            ok = link.open(dir) && heartbeat(link, level) && link.full_pose;
+        if (command == "connect-title") {
+            level="level_main_menu";
+            ok=link.open(dir,launch_id) && link.automatic && heartbeat(link,level);
+            if (ok) publish_status(dir,&link,level,true,std::nullopt,peers);
+        } else if (command == "expect-denied") {
+            ok=!link.open(dir,launch_id);
+        } else if (command == "connect") {
+            ok = link.open(dir,launch_id) && heartbeat(link, level) && link.full_pose;
         } else if (command == "put") {
             ChassisPose pose;
             input >> pose.binding;

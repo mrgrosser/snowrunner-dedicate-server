@@ -48,9 +48,9 @@ def main():
         env = dict(os.environ, LOCALAPPDATA=str(root / "profile"))
         exe = root / "kit/SnowRunnerClient.exe"
 
-        def client(*args, succeeds=True):
+        def client(*args, succeeds=True, input_text=None):
             result = subprocess.run([str(exe), *map(str, args)], capture_output=True, text=True,
-                                    timeout=20, env=env)
+                                    timeout=20, env=env, input=input_text)
             if (result.returncode == 0) != succeeds:
                 raise RuntimeError(result.stdout + result.stderr)
             return result.stdout
@@ -110,6 +110,15 @@ def main():
             client("campaign", "pose-apply", "--truck", truck, "--expected", hashlib.sha256(raw_map).hexdigest())
             assert (remote / f"sts_{level}.cfg").read_bytes() == raw_map
             assert "testing" in client("worlds")
+            assert "Connect.cmd" in client("setup","--game-bin",game,"--choose-launch",input_text="\n")
+            assert not (root/"profile/SnowRunnerDedicatedPOC/steam-start.ini").exists()
+            assert "Steam launch" in client("setup","--game-bin",game,"--choose-launch",input_text="y\n")
+            managed_home = root/"profile/SnowRunnerDedicatedPOC"
+            from verify_transport import verify_steam_start
+            verify_steam_start(a.transport_fixture.resolve(), managed_home, runtime)
+            assert "disabled" in client("steam-start","disable")
+            assert not (managed_home/"steam-start.ini").exists()
+            print("Native startup authenticated the title map. Wrong certificate and competing launch were rejected.",flush=True)
             join = ("connect", "--world", "testing", "--remote", remote, "--slot", 4, "--prepare-only")
             client(*join)
             from verify_transport import run as verify_transport
@@ -124,7 +133,8 @@ def main():
             manager.enter()
             assert "vehicle" not in manager.state
             manager.map_file.write_bytes(raw_map)
-            stamp = time.time_ns()
+            # Both events can land on one Windows wall-clock tick in this synthetic fixture.
+            stamp = max(time.time_ns(), manager.started_ns + 50_000_000)
             os.utime(manager.map_file, ns=(stamp, stamp))
             assert manager.map_file.stat().st_mtime_ns > manager.started_ns
             for unused in range(2):

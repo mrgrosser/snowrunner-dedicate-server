@@ -1,10 +1,16 @@
-# SnowRunner Dedicated Server Windows client 0.2.3
+# SnowRunner Dedicated Server Windows client 0.2.4
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
 **Enrolled player kit:** if your administrator included both `enrollment.json` and `host.pem`, close SnowRunner, double-click **Setup.cmd**, then **Connect.cmd**. Setup finds the game in Steam, verifies the game build, server certificate and enrollment, and installs the extension. Keep the enrolled ZIP private.
 
 **Existing player upgrade:** extract the generic dashboard ZIP into a new folder, close SnowRunner, run **Setup.cmd**, then **Connect.cmd**. Setup verifies the enrollment and certificate already in your user profile. A partial private enrollment bundle fails before installation.
+
+### Normal Steam launch
+
+With SnowRunner closed, double-click **Setup.cmd** and answer **Y** when asked whether to connect automatically on Steam launch. Press Enter to keep the current setting. The command-line equivalent is `SnowRunnerClient.exe steam-start enable`. Launch SnowRunner with Steam. The installed extension requests an idle session over HTTPS with the enrolled server certificate, then sends authenticated heartbeats from the title screen and telemetry on supported maps. Another active session keeps its grant. Closing the game allows the idle grant to expire. Use `steam-start disable` with the game closed to turn this off.
+
+Select your campaign using SnowRunner's Load Game menu. This mode provides the network connection. Use Connect.cmd when you need supervised save-slot preparation, saved-vehicle association or checkpoint restoration.
 
 ### Connect, play and return
 

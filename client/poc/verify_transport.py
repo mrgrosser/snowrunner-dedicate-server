@@ -83,3 +83,30 @@ def run(fixture, root, runtime):
         print("Two native clients exchanged two signed XYZ, heading and complete basis samples over UDP. "
               "The registered vehicle persisted across the turn and slope. Changing chassis generation "
               "removed its ID and basis from the next receiver sample.", flush=True)
+
+
+def verify_steam_start(fixture, managed_home, runtime):
+    original_pem = (managed_home/"host.pem").read_bytes()
+    (managed_home/"host.pem").write_text("invalid test certificate")
+    native = NativeClient(fixture,managed_home)
+    try:
+        native.send("expect-denied")
+    finally:
+        native.close()
+        (managed_home/"host.pem").write_bytes(original_pem)
+    assert "test_guest" not in runtime.world_api.selected
+    native = NativeClient(fixture,managed_home)
+    try:
+        native.send("connect-title")
+        status = json.loads((managed_home/"native-state.json").read_bytes())
+        assert status["authenticated"] and status["level"] == "level_main_menu" and status["world"] == runtime.world
+        active = runtime.world_api.selected["test_guest"]["session"]
+        other = NativeClient(fixture,managed_home)
+        try:
+            other.send("expect-denied")
+        finally:
+            other.close()
+        assert runtime.world_api.selected["test_guest"]["session"] == active
+        assert "udp_key" not in (managed_home/"connection.ini").read_text()
+    finally:
+        native.close()

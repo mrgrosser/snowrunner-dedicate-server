@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi")
@@ -135,7 +135,7 @@ def uninstall(home):
     for dest in owned:
         dest.unlink(missing_ok=True)
     manifest.unlink()
-    for name in ("connection.ini", "host.pem", "connection.log", "previous.log"):
+    for name in ("connection.ini", "host.pem", "connection.log", "previous.log", "steam-start.ini"):
         (home / name).unlink(missing_ok=True)
 
 
@@ -259,12 +259,33 @@ def fetch(home, endpoint, body=None):
     return request(home, settings(home), endpoint, body)
 
 
+def enable_steam_start(home, cfg):
+    scope = " ".join(["steam-start-opt-in-v1",*(cfg[k] for k in ("host","https_port","port","world","player"))])
+    digest = hmac.digest(bytes.fromhex(cfg["key"]),scope.encode("ascii"),"sha256").hex()
+    write_config(home,dict(cfg,require_session="1"))
+    replace(home / "steam-start.ini", f"[steam]\nscope={digest}\n".encode("ascii"))
+    print(f"Steam launch will request an idle session in {cfg['world']}. Choose your campaign in SnowRunner.")
+
+
 def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
     if args.action in ("connect", "worlds"):
         from world_connection import connect
         connect(args, home)
+    elif args.action == "steam-start":
+        game_closed()
+        marker = home / "steam-start.ini"
+        if args.mode == "disable":
+            marker.unlink(missing_ok=True)
+            print("Automatic Steam connections disabled.")
+            return
+        cfg = validated(settings(home))
+        verify_game(Path(json.loads((home/"install.json").read_text())["game"]))
+        available = request(home,cfg,"worlds",scoped=False)["worlds"]
+        if not any(item.get("world") == cfg["world"] for item in available):
+            raise ValueError("The enrolled world is unavailable.")
+        enable_steam_start(home, cfg)
     elif args.action == "setup":
         game_closed()
         game = args.game_bin or steam_bin()
@@ -290,7 +311,12 @@ def run(args):
             install(game, kit / "payload", home)
             if receipt.exists():
                 configure(home, enrollment, cert)
-        print(f"Installed and authenticated to {profile['world']}. Double-click Connect.cmd to select a world and launch.")
+        print(f"Installed and authenticated to {profile['world']}. Use Connect.cmd to supervise a disposable campaign.")
+        if args.choose_launch:
+            answer = input("Connect automatically to this world when you launch SnowRunner through Steam? "
+                           "[y/N, Enter keeps current setting] ").strip().lower()
+            if answer in ("y","yes"):
+                enable_steam_start(home,profile)
     elif args.action == "install":
         game_closed()
         install(verify_game(args.game_bin), kit / "payload", home)
@@ -353,7 +379,10 @@ def main():
             action.add_argument("--reserve-existing", metavar="CAMPAIGN_SHA256",
                 help="Explicitly dedicate the existing --remote/--slot after checking its campaign SHA256")
             action.add_argument("--prepare-only", action="store_true", help="Register and restore, then leave without launching")
-    subs.add_parser("setup", help="Install and verify adjacent private enrollment.json and host.pem").add_argument("--game-bin", type=Path)
+    subs.add_parser("steam-start", help="Opt into an idle session on normal Steam launch").add_argument("mode", choices=("enable","disable"))
+    setup = subs.add_parser("setup", help="Install and verify adjacent private enrollment.json and host.pem")
+    setup.add_argument("--game-bin", type=Path)
+    setup.add_argument("--choose-launch", action="store_true", help="Ask whether to connect automatically on Steam launch")
     subs.add_parser("install", help="Install or upgrade").add_argument("--game-bin", required=True, type=Path)
     config = subs.add_parser("configure")
     config.add_argument("--enrollment", type=Path)
