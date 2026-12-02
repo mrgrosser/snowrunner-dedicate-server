@@ -73,7 +73,9 @@ class RuntimeTest(unittest.TestCase):
         self.assertTrue(self.runtime.packet(self.message("SRW1", -1, 0, now=now), now))
         self.assertTrue(self.runtime.packet(meta, now))
         self.assertIsNone(self.runtime.packet(meta, now))
-        session, = self.runtime.metrics()["connected_players"]
+        metrics = self.runtime.metrics()
+        self.assertEqual((metrics["udp_received"], metrics["udp_authenticated"]), (4, 2))
+        session, = metrics["connected_players"]
         self.assertEqual(session["client_version"], "0.1.0")
         self.assertIsNone(session["vehicle_model"])
         self.assertEqual(session["steam_build"], "123456")

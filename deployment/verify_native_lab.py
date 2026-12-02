@@ -1,12 +1,20 @@
 """Run on the Docker VM to verify the loopback native lab across a real container restart."""
 from pathlib import Path
+import argparse
+import json
+import ssl
 import subprocess
 import tempfile
 
 from verify_alpha import verify
+from protocol_smoke import request
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--traffic", action="store_true",
+                        help="Read the current UDP counters without creating players or restarting the lab")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     docker = ["docker"]
     if subprocess.run([*docker, "info"], capture_output=True).returncode:
@@ -21,6 +29,13 @@ def main():
         token, ca = [Path(directory) / name for name in ("admin.token", "host.pem")]
         for destination in (token, ca):
             destination.write_bytes(subprocess.check_output([*inside, "cat", "/srv/config/" + destination.name]))
+        if args.traffic:
+            view = request(ssl.create_default_context(cafile=str(ca)), "127.0.0.1", 8180, "/api/status",
+                           {"Authorization": "Bearer " + token.read_text().strip()})
+            started = subprocess.check_output([*docker, "inspect", "-f", "{{.State.StartedAt}}", ids[0]], text=True)
+            print(json.dumps(dict(container_started=started.strip(), received=view["udp_received"],
+                                  authenticated=view["udp_authenticated"])))
+            return
         def restart():
             subprocess.run(["sh", "deployment/native-lab.sh", "restart"], cwd=root, check=True)
         game_host = subprocess.check_output([*inside, "printenv", "SR_PUBLIC_HOST"], text=True).strip()

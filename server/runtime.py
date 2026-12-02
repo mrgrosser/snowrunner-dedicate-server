@@ -85,6 +85,8 @@ class Runtime:
         self.keys = {}
         self.files = {}
         self.errors = 0
+        self.udp_received = 0
+        self.udp_authenticated = 0
         self.last_error_log = None
         cfg.data.mkdir(parents=True, exist_ok=True)
         cfg.config.mkdir(parents=True, exist_ok=True)
@@ -248,6 +250,7 @@ class Runtime:
 
     def packet(self, data, now):
         with self.lock:
+            self.udp_received += 1
             self.expire(now)
             fields = data.split()
             player = fields[1].decode("ascii", "replace") if len(fields) > 1 else ""
@@ -264,6 +267,7 @@ class Runtime:
             if reply is None:
                 self.rejected()
                 return
+            self.udp_authenticated += 1
             level = fields[4].decode("ascii")
             if player not in self.sessions:
                 self.sessions[player] = dict(player=player, world=world, managed=bool(binding), vehicle_id=binding.get("vehicle"),
@@ -366,6 +370,7 @@ class Runtime:
             return dict(status="running", version=VERSION, git_revision=self.cfg.revision, world=self.world,
                         world_revision=record["revision"], active_map=record["state"]["active_map"],
                         uptime_seconds=int(time.monotonic()-self.started), connection_errors=self.errors,
+                        udp_received=self.udp_received, udp_authenticated=self.udp_authenticated,
                         recent_events=[dict(timestamp=t, event=e) for t, e in recent],
                         previous_sessions=previous, checkpoint_activity=activity,
                         connected_players=[dict(s, packet_counts=dict(s["packet_counts"]),

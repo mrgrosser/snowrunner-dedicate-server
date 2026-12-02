@@ -33,5 +33,5 @@ case "${1:-}" in
     install-client) lab exec -T server python -c "$(cat deployment/receive_client.py)" "${3:?supply trusted SHA256}" < "${2:?supply generic archive}" ;;
     restart) lab restart server && lab up --detach --wait --wait-timeout 120 --no-recreate server ;;
     stop) lab stop server ;;
-    *) echo "Usage: sh deployment/native-lab.sh up|check|restart|stop" >&2; exit 2 ;;
+    *) echo "Usage: sh deployment/native-lab.sh up|check|restart|stop|install-client ARCHIVE SHA256" >&2; exit 2 ;;
 esac

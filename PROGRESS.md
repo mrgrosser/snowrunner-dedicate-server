@@ -1,5 +1,7 @@
 # Playable alpha
 
+**December 2 retail gameplay and recovery.** From the same normal Steam launch the operator selected disposable slot 2 through Load Game. Docker independently saw Black River match the assignment and received actual local chassis telemetry. During a 54.487-second replay from a separate enrolled driver, the running retail extension reported 101 of 102 source frames, matching the identifier, position, heading and derived orientation across 91 distinct positions. Frame 1 was missed. No visible remote actor was verified. After a real lab restart the same retail process lost and recovered authentication, remained in Black River and resumed sending gameplay telemetry with no operator action. [Retail playback verifier](tools/verify_native_replay.py) and [retail test details](docs/native-compatibility.md).
+
 **December 2.** A real Steam launch of SnowRunner with the opt-in 0.2.4 extension entered a managed session on the isolated Linux lab. Independent Docker status recorded authenticated membership in `native_lab`, game build 26218478 and the retail main-menu map. No companion manager was running. The primary service continued on `cd47872` with client 0.2.1.
 
 * **Stock control, `4888854`.** The observer received both Steam association and join callbacks. The stock game stayed at the main menu and the advertised endpoint received zero UDP datagrams during the 50-second window. Both processes shared an account.
