@@ -14,6 +14,15 @@ OPERATIONS = {
     "write_local": b"mpPackLocalMatrix(stream, state.tmFrames[i])",
     "read_scene": b"mpUnpackSceneMatrix(stream, state.tmFrames[0])",
     "read_local": b"mpUnpackLocalMatrix(stream, state.tmFrames[i])",
+    "read_velocity": b"mpUnpackVelocities(stream, state.linVelocities, velCount)",
+    "read_truck_chassis": (
+        b"mpUnpackModelState(stream, state.chassis, truckInfo->syncFrames.syncPositionFrames.size(), "
+        b"truckInfo->syncFrames.syncVelocityFrames.size())"
+    ),
+    "read_truck_addon": (
+        b"mpUnpackModelState(stream, addon, addonSyncFrames.syncPositionFrames.size(), "
+        b"addonSyncFrames.syncVelocityFrames.size(), false)"
+    ),
 }
 
 
@@ -74,9 +83,10 @@ def main():
     print(f"On-disk .text entropy: {entropy:.5f} bits per byte")
     for name, ranges in owners.items():
         print(f"{name}: unique diagnostic, {len(ranges)} decoded referencing unwind ranges")
-    if all(len(ranges) == 1 for ranges in owners.values()):
-        for direction in ("read", "write"):
-            shared = owners[direction + "_scene"] == owners[direction + "_local"]
+    for direction in ("read", "write"):
+        scene, local = owners[direction + "_scene"], owners[direction + "_local"]
+        if len(scene) == len(local) == 1:
+            shared = scene == local
             print(f"{direction}: root and local references share unwind range: {shared}")
 
 
