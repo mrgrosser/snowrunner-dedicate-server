@@ -1,5 +1,7 @@
 # Blockers
 
+The 0.2.6 player package supports choosing another world at the title screen. Its remaining map-entry dependency is a supported player-side loader for the selected campaign; the successful automated route uses the managed development desktop. For stock retail, the lobby and presence key already exist at the main menu and persist while hosting, so neither marks session readiness. For remote trucks, the CK1500's co-op body settings identify two synchronized bodies. A supported way to create the peer-owned game entity and deliver simulation updates to it remains unverified. [Candidate results](PROGRESS.md)
+
 ## Current native gates, December 2
 
 The stock game remained at its menu during the independent lobby test. Steam confirmed the association and delivered the join callback to the observer sharing that account. A separate licensed guest is needed to isolate callback delivery to retail. Its native application handshake and authoritative map initialization remain unknown.

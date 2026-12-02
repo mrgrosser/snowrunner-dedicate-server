@@ -1,5 +1,9 @@
 # Changelog
 
+## Native entry candidate 0.2.6
+
+Added a title-screen world picker, scoped and retry-safe world switching, and a development-only route through the stock campaign menus. Verified the switch and resulting Black River garage scene on the licensed development PC. Added stricter campaign change and player enrollment checks and separated neighboring truck records before reading or updating a saved pose. [Candidate acceptance](docs/entry-acceptance.md)
+
 ## December 2 native compatibility lab
 
 Released Windows client 0.2.4 to the isolated lab. Setup can enable or disable managed connection on ordinary Steam launch. A licensed client loaded its designated Black River slot, received 101 recorded frames through Docker and reconnected during play after a container restart. Stable production continues to serve 0.2.1.

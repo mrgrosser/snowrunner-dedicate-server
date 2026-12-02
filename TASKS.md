@@ -1,5 +1,7 @@
 # Resume here
 
+**0.2.6 combined test passed on the development PC.** The next executable stock test is the separately licensed guest trial in [Evening acceptance](docs/entry-acceptance.md). Run the retail invitation control, then the independent private-lobby invitation once. No driver input is needed. The optional extension trial has a private gaming-PC enrollment and kit in the ignored `deployment/private/evening-entry/` directory. Reissue a separate development enrollment for a two-client candidate trial. The prior development client files are restored; expired permits and revoked development enrollments must stay retired.
+
 The isolated entry candidate uses `deployment/native-lab.sh --candidate`, with separate image, storage and ports. From its clean VM checkout run `python3 deployment/verify_entry_lab.py` for the non-disruptive menu-switch preflight. Select the Black River assignment while the development game is on its title screen, confirm the Docker grant changes, then run the guarded stock-menu driver on the independently verified disposable slot. Record a fresh in-game map and post-load scene. Never use the earlier slot digest after an autosave.
 
 For tonight's stock experiment, use the separate licensed guest, first check retail-to-retail joining and then accept one invite from the independent lobby. No drive is needed to establish native recognition. Require a visible separate, game-owned truck before requesting motion. [Stock experiment command and observation points](docs/steam-lobby-experiments.md#two-pc-test-with-the-docker-endpoint)

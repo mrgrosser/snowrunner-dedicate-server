@@ -6,7 +6,7 @@
 |---|---|---|
 | N1 | New controlled native-session experiment plus remaining contract | Private association independently read back, stock warm launch observed. Boundary and next control documented. |
 | N2 | Stock game recognizes independent session | Open. A separate Steam observer received the join notification. |
-| N3 | Retail game enters the server-assigned world | Server grant, Steam startup, manual in-game selection of the matching Black River slot and unattended recovery in that map verified. Server-directed native map entry remains open. |
+| N3 | Retail game enters the server-assigned world | The player-facing picker switched a real retail title-screen session from the Alaska assignment to Black River. The managed development driver then loaded the matching campaign in the same process. Packaged automatic entry and shared native simulation remain open. |
 | N4 | Correct active, owned vehicle survives switching, map change, restart and mismatch | Regression, packaging and stale-identity rejection verified. Real two-client vehicle switching and recovery remain open. |
 | N5 | Independently observed remote truck movement inside retail | Open. Native level-pool, ownership and remote lifecycle evidence identifies the missing integration point. |
 | N6 | Verified private deployment, automated recovery, versioned Windows build and prepared player test | Passed for the isolated 0.2.4 development release. See [test and release evidence](PROGRESS.md) and the [acceptance queue](TASKS.md). |

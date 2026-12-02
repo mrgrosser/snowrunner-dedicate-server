@@ -1,5 +1,7 @@
 # Architecture decisions
 
+Client 0.2.6 selects worlds using a process-owned Win32 window at the SnowRunner title screen. Enrolled players fetch the pinned HTTPS catalog, then exchange their current title grant for the target world grant. The game stays at its title screen until a game-owned loading operation runs. A managed development driver can select an independently verified disposable campaign through the stock menus. The player ZIP and the development driver have separate execution and acceptance boundaries. [Deployment, trial and rollback](docs/entry-acceptance.md)
+
 The native lab negotiates world protocol v2 independently of the player's transport. One snapshot contains the assigned world and leased players along with fresh, registered vehicle transforms on its active map. An opt-in installed extension can acquire an idle grant at ordinary Steam startup. The active game supplies the map observation. Loading a retail campaign and creating a remote vehicle remain separate game-owned operations. [Native compatibility and evidence](docs/native-compatibility.md)
 
 ## Deployable host
