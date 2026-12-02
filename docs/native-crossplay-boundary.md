@@ -15,6 +15,8 @@ REA MCP opened the installed executable and independently returned the same dige
 
 The project is `build/native-session/Retail26218478.gpr`. Its companion database, private Ghidra output and extracted toolchain live under the same Git-ignored build tree. Existing `inspect_physics_frames.py`, `inspect_vehicle_netsync.py`, and `observe_truck_bodies.py` cover vehicle diagnostics. `observe-session.ps1` records per-process TCP state counts, UDP bindings and selected loaded libraries. These counts cannot identify a completed invite callback.
 
+The REA CLI also ran a full Ghidra decompilation of `hydra5_party_join_code_generate` in a separate engine process. Its returned evidence identified the SDK digest above, provider Ghidra 12.2, operation `procedure_pseudo_code`, and the same object-validation failure branch as the private headless project. The CLI and engine can perform scoped native analysis without restarting the desktop app.
+
 ## Script execution paths
 
 The inspector resolves bytecode call operands against each module's member import table. It requires an unambiguous member name in the checked call subsequence. Sequence records describe compiled instructions. A branch can skip instructions at runtime.

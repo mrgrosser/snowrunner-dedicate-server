@@ -67,6 +67,9 @@ class WorldAPI:
         r.expire(time.time())
         active = self.selected.get(player)
         if active and active.get("startup_request", {}).get("request_id") == request_id:
+            if "switched_from" in active:
+                # Only switch() can retry this receipt after checking its predecessor.
+                raise Conflict("session_occupied")
             if active["startup_request"] != body:
                 raise Conflict("request_conflict")
             return active["startup_receipt"]
