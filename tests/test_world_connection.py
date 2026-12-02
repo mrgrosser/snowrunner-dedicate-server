@@ -41,7 +41,7 @@ class WorldConnectionTest(unittest.TestCase):
         self.moved = map_bytes(120, True)
         (self.remote/f"sts_{self.level}.cfg").write_bytes(self.base)
         self.args = SimpleNamespace(remote=self.remote, slot=3, truck=None, reserve_existing=None)
-        self.cfg = {"world":"world", "player":"guest"}
+        self.cfg = {"world":"world", "player":"guest", "key":"11"*32}
         self.manifest = {"level":self.level, "world":"world", "hour":12, "revision":1}
         self.checkpoint = None
         self.revision = 0
@@ -251,6 +251,41 @@ class WorldConnectionTest(unittest.TestCase):
         self.args.reserve_existing = hashlib.sha256(data).hexdigest()
         self.connect()
         self.assertEqual(dest.read_bytes(), data)
+
+    def test_unrelated_or_distant_chassis_cannot_witness_a_campaign_change(self):
+        conn = self.connect()
+        self.witness(conn)
+        original = conn.state["campaign_hash"]
+        conn.campaign.write_bytes(conn.campaign.read_bytes() + b"\0")
+        self.witness(conn, level="level_us_02_01")
+        self.witness(conn, position_m=[650,20,100])
+        self.assertEqual(json.loads(conn.ledger.read_bytes())["campaign_hash"], original)
+        with self.assertRaisesRegex(ValueError, "outside a witnessed session"):
+            self.connect()
+        self.witness(conn)
+        self.assertEqual(conn.state["campaign_hash"], hashlib.sha256(conn.campaign.read_bytes()).hexdigest())
+
+    def test_empty_registered_slot_is_never_staged_for_another_world(self):
+        conn = self.connect()
+        conn.campaign.unlink()
+        conn.map_file.unlink()
+        self.cfg["world"] = "other"
+        original = conn.ledger.read_bytes()
+        with self.assertRaisesRegex(ValueError, "No empty slot"):
+            self.connect()
+        self.assertFalse(conn.campaign.exists())
+        self.assertFalse(conn.map_file.exists())
+        self.assertEqual(conn.ledger.read_bytes(), original)
+
+    def test_reenrollment_under_same_name_cannot_claim_an_existing_checkpoint(self):
+        conn = self.connect()
+        self.witness(conn)
+        ledger, raw = conn.ledger.read_bytes(), conn.map_file.read_bytes()
+        self.cfg["key"] = "22"*32
+        with self.assertRaisesRegex(ValueError, "different player enrollment"):
+            self.connect()
+        self.assertEqual(conn.ledger.read_bytes(), ledger)
+        self.assertEqual(conn.map_file.read_bytes(), raw)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Manage one private campaign, vehicle and server session through game launch and exit."""
 import contextlib
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -90,6 +91,8 @@ class Connection:
     def __init__(self, home, cfg, args, checkpoint):
         self.home, self.cfg, self.args = home, cfg, args
         self.level = checkpoint["level"]
+        subject = b"snowrunner-public-player-id-v1\0" + cfg["player"].encode("ascii")
+        self.owner_id = hmac.digest(bytes.fromhex(cfg["key"]), subject, "sha256")[:16].hex()
         scope = [cfg["player"], cfg["world"], hashlib.sha256((home/"host.pem").read_bytes()).hexdigest()]
         self.ledger = home / "worlds" / (hashlib.sha256(json_bytes(scope)).hexdigest() + ".json")
         self.state = json.loads(self.ledger.read_text()) if self.ledger.is_file() else {}
@@ -102,6 +105,10 @@ class Connection:
         self.cfg["observation_id"] = secrets.token_hex(16)
         self.cfg.pop("vehicle", None)
         if self.state:
+            if self.state.get("owner_id", self.owner_id) != self.owner_id:
+                raise ValueError("This disposable campaign belongs to a different player enrollment.")
+            if any(self.state.get(k) != cfg[k] for k in ("world", "player")) or self.state.get("server_cert") != scope[-1]:
+                raise ValueError("Disposable slot ledger belongs to another world, player or server.")
             self.remote = remote_folder(Path(self.state["remote"]))
             self.slot = self.state["slot"]
             if (args.remote and self.remote != remote_folder(args.remote)) or (args.slot and args.slot != self.slot):
@@ -129,15 +136,21 @@ class Connection:
                     if value["lastLoadedLevel"] != self.level:
                         raise ValueError("Existing test campaign is on another map.")
                 else:
+                    reserved = set()
+                    for ledger in self.ledger.parent.glob("*.json"):
+                        other = json.loads(ledger.read_bytes())
+                        if Path(other["remote"]).resolve() == self.remote:
+                            reserved.add(other["slot"])
                     allowed = (args.slot,) if args.slot else (2,3,4)
-                    self.slot = next((s for s in allowed if vacant(self.remote, s)), None)
+                    self.slot = next((s for s in allowed if s not in reserved and vacant(self.remote, s)), None)
                     if not self.slot:
                         raise ValueError("No empty slot available. Existing personal campaigns were preserved.")
                     stage_world(self.remote, json_bytes({k:checkpoint[k] for k in ("world","revision","level","hour")}), self.slot)
             self.state = scoped_record(cfg, home, self.remote, self.slot)
+            self.state["owner_id"] = self.owner_id
             for older in self.ledger.parent.glob("*.json"):
                 other = json.loads(older.read_text())
-                if other.get("remote") == str(self.remote) and other.get("slot") == self.slot:
+                if Path(other["remote"]).resolve() == self.remote and other.get("slot") == self.slot:
                     raise ValueError("This slot is already registered to another world or player.")
             self.save()
         if self.slot not in (2,3,4) or self.state["server_cert"] != scope[-1]:
@@ -207,7 +220,7 @@ class Connection:
         if not re.fullmatch(r"[0-9a-f]{32}", vehicle) or self.state.get("vehicle", vehicle) != vehicle:
             raise ValueError("The server vehicle does not match its existing local registration.")
         self.cfg["vehicle"] = vehicle
-        self.state.update(identity=identity, vehicle=vehicle, anchor=target["anchor"])
+        self.state.update(owner_id=self.owner_id, identity=identity, vehicle=vehicle, anchor=target["anchor"])
         self.save()
         write_config(self.home, self.cfg)
         self.cached = self.api("vehicles/checkpoint")
@@ -308,9 +321,6 @@ class Connection:
             self.proof = None
             self.detach()
             return
-        if self.state.get("campaign_hash") != campaign_hash:
-            self.state["campaign_hash"] = campaign_hash
-            self.save()
         try:
             receipt = json.loads((self.home/"native-state.json").read_bytes())
         except (FileNotFoundError, ValueError):
@@ -337,9 +347,10 @@ class Connection:
         key = (*generation, identity)
         stamp = receipt["captured_at_ms"]
         digest = hashlib.sha256(raw).digest()
-        if self.active != key:
+        campaign_changed = self.state.get("campaign_hash") != campaign_hash
+        if self.active != key or campaign_changed:
             self.detach()
-            proof_key = (key, digest)
+            proof_key = (key, digest, campaign_hash)
             if not self.proof or self.proof[0] != proof_key or stamp - self.proof[1] > 10000:
                 self.proof = (proof_key, stamp)
                 return
