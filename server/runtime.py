@@ -19,6 +19,7 @@ import checkpoint
 from lan_world import WorldEndpoint, change
 from world_store import dispatch, migrate
 from world_api import WorldAPI
+from world_snapshot import WorldSnapshots
 
 
 LEASE_SECONDS = 15
@@ -143,6 +144,7 @@ class Runtime:
         self.wire_keys = self.keys.copy()
         self.endpoints = {}
         self.world_api = WorldAPI(self)
+        self.snapshots = WorldSnapshots()
 
     def endpoint_for(self, world, managed):
         pool = (world, managed)
@@ -185,6 +187,7 @@ class Runtime:
                         https_port=self.cfg.https, world=self.world)
 
     def forget_session(self, player):
+        self.snapshots.forget(player)
         session = self.sessions.pop(player, None)
         if session:
             endpoint = self.endpoint_for(session["world"], session["managed"])
@@ -224,6 +227,10 @@ class Runtime:
         for player in list(self.sessions):
             if now - self.sessions[player]["last_heartbeat"] >= LEASE_SECONDS:
                 self.forget_session(player)
+                binding = self.world_api.selected.get(player, {})
+                if binding.get("protocol_version") == 2:
+                    binding.pop("vehicle", None)
+                    binding.pop("vehicle_level", None)
                 self.event("session_expired")
         self.blocked = {p: until for p, until in self.blocked.items() if until > now}
 
@@ -269,10 +276,17 @@ class Runtime:
             session.update(last_protocol=protocol, last_packet_at=now)
             if heartbeat:
                 session["last_heartbeat"] = now
+                if (binding.get("protocol_version") == 2 and "vehicle" in binding
+                        and binding["vehicle_level"] != level):
+                    binding.pop("vehicle")
+                    binding.pop("vehicle_level")
+                    session["vehicle_id"] = None
+                    self.snapshots.forget(player)
                 if level != session["level"]:
                     session.update(level=level, position_mm=None, heading_centideg=None,
                                    vehicle_model=None, last_telemetry=None)
                     endpoint.live_poses.pop(player.encode(), None)
+                    self.snapshots.forget(player)
             elif fields[0] == b"SRM1":
                 model = fields[6].decode()
                 session.update(client_version=fields[5].decode(), vehicle_model=None if model == "unknown" else model,
@@ -280,6 +294,11 @@ class Runtime:
             elif fields[5] == b"put" and fields[0] in (b"SRP1",b"SRP2"):
                 x, y, z, heading = map(int, fields[6:10])
                 session.update(position_mm=[x, y, z], heading_centideg=heading, last_telemetry=now)
+                if fields[0] == b"SRP2":
+                    self.snapshots.record(player, world, level, binding["vehicle"], int(fields[2]),
+                                          (x, y, z), heading, map(int, fields[11:20]))
+                else:
+                    self.snapshots.forget(player)
             with self.db:
                 if fields[0] in (b"SRP1",b"SRP2") and fields[5] == b"put":
                     self.db.execute("INSERT OR REPLACE INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",

@@ -6,10 +6,12 @@ import time
 
 from checkpoint import validate_target
 from world_store import dispatch
+from world_snapshot import PROTOCOL_VERSIONS, player_id
 
 
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
-          "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET"}
+          "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
+          "/world-snapshot":"GET"}
 
 
 class Conflict(ValueError):
@@ -64,10 +66,21 @@ class WorldAPI:
                 for name, rev, raw in r.db.execute("SELECT id,revision,state FROM worlds ORDER BY id"):
                     state = json.loads(raw)
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
-                return {"worlds":worlds, "boot_id":self.boot_id}
+                return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS)}
             if path == "/world-session":
                 renewing = isinstance(body, dict) and "after_restart" in body
-                fields(body, ["world", "after_restart"] if renewing else ["world"])
+                negotiate = isinstance(body, dict) and "protocol_versions" in body
+                fields(body, {"world"} | ({"after_restart"} if renewing else set()) |
+                       ({"protocol_versions"} if negotiate else set()))
+                protocol = 1
+                if negotiate:
+                    offered = body["protocol_versions"]
+                    if (not isinstance(offered, list) or not 1 <= len(offered) <= 16 or
+                            any(type(v) is not int or not 1 <= v <= 65535 for v in offered)):
+                        raise ValueError("Invalid protocol version list")
+                    protocol = next((v for v in PROTOCOL_VERSIONS if v in offered), None)
+                    if protocol is None:
+                        raise Conflict("unsupported_protocol")
                 if renewing:
                     previous = body["after_restart"]
                     if not isinstance(previous, str) or not re.fullmatch(r"[0-9a-f]{32}", previous):
@@ -84,14 +97,22 @@ class WorldAPI:
                     raise LookupError("World not found")
                 self.close(player)
                 session = secrets.token_hex(16)
-                self.selected[player] = {"world":name,"session":session}
+                self.selected[player] = {"world":name,"session":session,"protocol_version":protocol}
                 r.wire_keys[player] = secrets.token_bytes(32)
                 return dict(world=name, revision=record["revision"], level=record["state"]["active_map"],
                             hour=record["state"]["clock_hour"], session=session, udp_key=r.wire_keys[player].hex(),
-                            boot_id=self.boot_id)
+                            boot_id=self.boot_id, **({"protocol_version":protocol, "player_id":player_id(player, key)}
+                                                    if negotiate else {}))
             world = self.resolve(player, headers.get("X-Session",""))
             if headers.get_all("X-World") != [world]:
                 raise Conflict("Wrong world")
+            if path == "/world-snapshot":
+                if self.selected[player]["protocol_version"] != 2:
+                    raise Conflict("snapshot_requires_protocol_2")
+                now = time.time()
+                r.expire(now)
+                record = dispatch(r.db, {"op":"get","world":world})
+                return r.snapshots.collect(record, r.sessions, self.selected, r.keys, self.boot_id, int(now*1000))
             if path == "/world-session/leave":
                 fields(body, [])
                 self.close(player)
@@ -105,6 +126,7 @@ class WorldAPI:
                 self.selected[player].pop("vehicle", None)
                 self.selected[player].pop("vehicle_level", None)
                 r.endpoint_for(world, True).live_poses.pop(player.encode(), None)
+                r.snapshots.forget(player)
                 if player in r.sessions:
                     r.sessions[player]["vehicle_id"] = None
                 return {"world":world}
@@ -138,6 +160,7 @@ class WorldAPI:
             raise Conflict("Native vehicle binding changed")
         if self.selected[player].get("vehicle") != vehicle:
             r.endpoint_for(world, True).live_poses.pop(player.encode(), None)
+            r.snapshots.forget(player)
         self.selected[player].update(vehicle=vehicle, vehicle_level=level)
         if player in r.sessions:
             r.sessions[player]["vehicle_id"] = vehicle

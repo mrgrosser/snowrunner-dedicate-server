@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from contextlib import closing
 from pathlib import Path
 
@@ -193,3 +194,87 @@ class WorldAPITest(unittest.TestCase):
         self.assertIsNone(send(a,"driver","SRP2",put(vehicle)))
         self.request("/world-session",{"world":"second"},player="reader")
         self.assertIsNone(send(b,"reader","SRP2","get driver"))
+
+    def test_version_negotiation_and_snapshot_generation(self):
+        self.assertEqual(self.request("/worlds")["protocol_versions"], [2, 1])
+        legacy = self.request("/world-session", {"world":"first"})
+        self.assertNotIn("protocol_version", legacy)
+        self.request("/world-snapshot", session=legacy, status=409)
+        offer = {"world":"first", "protocol_versions":[33, 1, 2]}
+        first = self.request("/world-session", offer)
+        self.assertEqual(first["protocol_version"], 2)
+        self.request("/world-session", dict(offer, protocol_versions=[44]), status=409)
+        for invalid in ([], [True], "2", [-1], [2]*17):
+            self.request("/world-session", dict(offer, protocol_versions=invalid), status=400)
+        snapshot = self.request("/world-snapshot", session=first)
+        self.assertEqual((snapshot["entities"], snapshot["players"]), ([], []))
+        self.assertEqual((snapshot["world"], snapshot["revision"], snapshot["boot_id"]),
+                         ("first", first["revision"], first["boot_id"]))
+        self.assertGreater(self.request("/world-snapshot",session=first)["sequence"], snapshot["sequence"])
+        self.request("/world-snapshot", session=first, world="second", status=409)
+        self.request("/world-snapshot", session=legacy, status=401)
+        self.stop()
+        self.start()
+        self.request("/world-snapshot", session=first, status=401)
+        again = self.request("/world-session", offer)
+        self.assertEqual(again["player_id"], first["player_id"])
+        self.assertNotEqual(again["boot_id"], first["boot_id"])
+        self.runtime.revoke("driver")
+        self.keys["driver"] = bytes.fromhex(self.runtime.enroll("driver")["key"])
+        renewed = self.request("/world-session", offer)
+        self.assertNotEqual(renewed["player_id"], first["player_id"])
+
+    def test_entity_snapshot_follows_verified_transform_lifetime(self):
+        offer = {"world":"first", "protocol_versions":[2]}
+        sender = self.request("/world-session", offer)
+        reader = self.request("/world-session", offer, player="reader")
+        key = bytes.fromhex(sender["udp_key"])
+        vehicle = self.request("/vehicles/register", self.native, session=sender)["vehicle"]
+        basis = [1000000,0,0,0,0,1000000,0,-1000000,0]
+        now = time.time()
+        stamp = int(now*1000)
+
+        def packet(kind, arguments, *, level=None, delta=0):
+            ts = int(now) if kind=="SRW2" else stamp+delta
+            raw = f"{kind} driver {ts} {secrets.token_hex(16)} {level or self.level} {arguments}".encode()
+            return self.runtime.packet(signed(key,raw),now)
+
+        def snap(session=reader):
+            return self.request("/world-snapshot",session=session,player="reader")
+
+        full = "put 1001 -2002 3003 9000 " + vehicle + " " + " ".join(map(str,basis))
+        self.assertTrue(packet("SRW2","-1 0"))
+        self.assertTrue(packet("SRP2",full))
+        observed = snap()
+        expected = dict(player="driver", player_id=sender["player_id"], level=self.level, vehicle_id=vehicle)
+        self.assertEqual(observed["players"], [expected])
+        self.assertEqual(observed["entities"], [dict(expected, sample_time_ms=stamp, position_mm=[1001,-2002,3003],
+                                                     heading_centideg=9000,basis_millionths=basis)])
+        self.assertFalse(any(s in json.dumps(observed) for s in (sender["session"],sender["udp_key"],self.native["identity"])))
+        with patch("world_api.time.time", return_value=now+3):
+            aged = snap()
+        self.assertEqual(aged["players"], [expected])
+        self.assertEqual(aged["entities"], [])
+        other = self.request("/world-session",dict(offer,world="second"),player="reader")
+        self.assertEqual(snap(other)["players"],[])
+        reader = self.request("/world-session",offer,player="reader")
+        self.assertIsNone(packet("SRP2",full,delta=-1))
+        self.assertEqual(snap(reader)["entities"],observed["entities"])
+        self.assertTrue(packet("SRP1","put 4 5 6 7",delta=1))
+        self.assertEqual(snap(reader)["entities"],[])
+        self.assertTrue(packet("SRP2",full,delta=2))
+        self.request("/vehicles/unbind",{},session=sender)
+        self.assertEqual(snap(reader)["entities"],[])
+        self.assertIsNone(snap(reader)["players"][0]["vehicle_id"])
+        self.request("/vehicles/register",self.native,session=sender)
+        self.assertTrue(packet("SRP2",full,delta=3))
+        self.assertTrue(packet("SRW2","-1 0",level="level_other"))
+        self.assertEqual(snap(reader)["entities"],[])
+        self.assertTrue(packet("SRW2","-1 0"))
+        self.assertIsNone(packet("SRP2",full,delta=4))
+        self.request("/vehicles/register",self.native,session=sender)
+        self.assertTrue(packet("SRP2",full,delta=5))
+        self.runtime.expire(now+16)
+        self.assertEqual(snap(reader)["players"],[])
+        self.assertTrue(packet("SRW2","-1 0"))
+        self.assertIsNone(packet("SRP2",full,delta=6))

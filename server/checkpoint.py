@@ -198,7 +198,7 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
             self.send_header("X-Server-Time-Ms", str(time.time_ns() // 1_000_000))
             self.end_headers()
             self.wfile.write(data)
-            if response_sent:
+            if response_sent and self.path != "/world-snapshot":
                 response_sent(self.world, self.headers["X-Player"], self.authorized_key, self.command, self.path)
 
         def do_GET(self):
