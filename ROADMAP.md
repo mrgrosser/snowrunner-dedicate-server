@@ -1,5 +1,17 @@
 # Development roadmap
 
+## Crossplay and independent world codes
+
+| Gate | Required demonstration | Current evidence |
+|---|---|---|
+| RE-1 | Fingerprinted executable, native inspection, cross-references and decompilation | Retail build 26218478 and its matching PROS SDK inspected. |
+| RE-2 | Native code creation and resolution through the service boundary | Static party generation, use and callback paths identified. A correlated retail lifecycle trace is pending. |
+| RE-3 | Authorized headless registration accepted by retail matchmaking | Open. No independent service registration established. |
+| RE-4 | Enrolled client exchanges a project code for an authenticated Docker world session | Windows extension transport redeemed a private code and verified the new world over signed UDP on the VM. |
+| RE-5 | Normally launched game enters the assigned world from the integrated connection workflow | The code control ships in experimental client 0.2.7. Verify game entry separately from title assignment. |
+| RE-6 | A game-owned remote vehicle visibly moves from server-distributed state | Open. The static revive/reinitialization reference does not establish a physics-tick operation. |
+| RE-7 | Two licensed players visibly interact in one persistent Docker world | Open. |
+
 ## Native compatibility
 
 | Gate | Exit evidence | December 2 status |

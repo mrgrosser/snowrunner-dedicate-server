@@ -1,5 +1,7 @@
 # Native multiplayer compatibility
 
+The [native crossplay boundary](native-crossplay-boundary.md) traces stock code entry to the PROS party interface and separates it from gameplay session startup. The [project-code contract](project-session-codes.md) documents the independent path available to enrolled 0.2.7 clients.
+
 ## Native session startup and world selection trials
 
 On retail build 26218478, `python tools/inspect_native_session.py "<initial.pak>"` checked the release, profile and debug script bundles. All three contained the same five selected modules and the same 16 selected methods with script bodies. The party invite handler has receipt and acceptance methods. The user matchmaking session exposes configuration, readiness and session-start notification. The host startup state exposes server startup, readiness and timeout. Both the host and guest state modules reference `SessionServerData`. The guest connect state contains separate game-created, server-data-updated, connect and game-ready methods. Its symbol table includes `RequestConnectToServer`. These are static observations. They establish neither a precise runtime call order nor a public API for issuing that data to a licensed guest.
