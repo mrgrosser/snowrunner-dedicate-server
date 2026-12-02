@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from inspect_remote_truck import inspect
-from inspect_truck_scripts import modules
+from inspect_truck_scripts import fields, modules
 from inspect_yard_restart import named_scene_record
 
 
@@ -20,7 +20,9 @@ ROUTES = {
     ("game.game_modes.game_session", "GameSession"): {
         "ReviveTrucksForObjective": {"ObjectiveTruckResolver.TryGetTruckLevelData", "GameSession.ReviveTruck"},
         "ReviveTruck": {"GameSession.FinishRevive", "GameSession.FinishReviveInCoop"},
-        "FinishRevive": {"GameSession.DestroyObjectiveTruck", "TrucksManager.CreateTruckFromLevelData"}},
+        "FinishRevive": {"GameSession.DestroyObjectiveTruck", "TrucksManager.CreateTruckFromLevelData"},
+        "RequestTeleportToZone": {"MrLevelLoadManager.CreateLoadToLevelAndZoneWithCurrentTruckData",
+                                  "LevelStatesController.GatewayLogic"}},
     ("game.missions.objective_truck_resolver", "ObjectiveTruckResolver"): {
         "Init": {"ObjectiveTruckResolver.Cache"},
         "Cache": {"LevelDataCache.GetLevelNameAndTrucksInfo", "ObjectiveTruckResolver.IsObjectiveTruck"},
@@ -28,6 +30,71 @@ ROUTES = {
     ("game.truck_manager.trucks_manager", "TrucksManager"): {
         "CreateTruckFromLevelData": {"TrucksManager.AddTruck"}},
 }
+
+
+def method_info(module, name):
+    records = list(fields(module))
+    strings = [v.decode() for k,v in records if k == 6]
+    body, = [row for k,raw in records if k == 8 for row in [dict(fields(raw))] if strings[dict(fields(row[2]))[1]] == name]
+    ops = [(w & 255, (w - 0x80000000) >> 8) for k,w in fields(body[5]) if k == 1]
+    imports = list(fields(next(v for k,v in records if k == 4)))
+    global_slots = {strings[row[1]]:row[3] for k,raw in imports if k == 2 for row in [dict(fields(raw))]}
+    imported_types = [strings[dict(fields(v))[1]] for k,v in imports if k == 1]
+    types = [dict(fields(v)) for k,v in records if k == 5]
+    slots = {}
+    for k,raw in imports:
+        if k == 4:
+            row = dict(fields(raw))
+            typ = types[row[3]]
+            if typ[1] == 4:
+                slots[imported_types[dict(fields(typ[9]))[1]], strings[row[2]]] = row[4]
+    for k,raw in records:
+        if k == 7:
+            cls = dict(fields(raw))
+            for tag,field in fields(raw):
+                if tag == 3:
+                    item = dict(fields(field))
+                    slots[strings[cls[1]], strings[item[1]]] = item[2]
+    return ops, slots, global_slots
+
+
+def verify_targets(session, controller, transition, loader):
+    def site(ops, pattern):
+        index, = [i for i in range(len(ops)) if ops[i:i+len(pattern)] == pattern]
+        return index
+
+    revive, slots, native = method_info(session, "FinishRevive")
+    destroy = site(revive, [(7,0),(4,2),(13,slots["GameSession","DestroyObjectiveTruck"])])
+    factory = site(revive, [(7,0),(10,slots["GameSession","trucksManager"]),(4,4),
+                            (13,slots["TrucksManager","CreateTruckFromLevelData"])])
+    store, result = revive[factory+4]
+    move = site(revive, [(7,5),(7,result),(8,0),(4,4),(13,native["ForceMoveTruckTo"])])
+    if not (store == 59 and result < 0 and destroy < factory < move and (59,result) not in revive[factory+5:move]):
+        raise ValueError("Re-check objective restart object lifetime")
+
+    getter, slots, _ = method_info(transition, "GetTruck")
+    site(getter, [(7,0),(10,slots["LoadedTruckLevelTransitionData","truckId"]),(7,1),(63,0),(18,2)])
+    gate, slots, native = method_info(controller, "GatewayLogic")
+    move, = [i for i,p in enumerate(gate) if p == (13,native["ForceMoveTruckTo"]) and gate[i-2:i] == [(8,0),(4,4)]]
+    for target, method in ((gate[move-4], "GetWorldTransform"), (gate[move-3], "GetTruck")):
+        if target[0] != 7 or target[1] >= 0:
+            raise ValueError("Expected a retained gateway argument")
+        saved = max(i for i,p in enumerate(gate[:move]) if p == (59,target[1]))
+        if gate[saved-2:saved] != [(4,1),(13,slots["LoadedTruckLevelTransitionData",method])]:
+            raise ValueError(f"Gateway target no longer comes from {method}")
+
+    seed, slots, _ = method_info(loader, "CreateLoadToLevelAndZoneWithCurrentTruckData")
+    get_current = site(seed, [(4,0),(13,slots["TrucksManager","GetCurrentTruck"])])
+    store, player = seed[get_current+2]
+    arg = site(seed, [(7,5)])
+    store_list, output = seed[arg+1]
+    insert = site(seed, [(7,player),(7,output),(66,0)])
+    if not (store == store_list == 59 and player < 0 and output < 0 and get_current < arg < insert):
+        raise ValueError("Transition list is no longer seeded with the current truck")
+    for method, count in (("GetTrailer",0),("GetWinchTruck",2)):
+        access = [(7,player),(4,count),(13,slots["Truck",method])]
+        if not any(seed[i:i+3] == access for i in range(len(seed))):
+            raise ValueError("Recheck transition handling of attached trucks")
 
 
 def position(scene, instance):
@@ -76,13 +143,17 @@ def main():
             raise ValueError("Expected Black River objective cleanup did not match")
         for variant in ("release", "profile", "debug"):
             bundle = initial.read(f"[ssl_cache]/initial_{variant}.sslbundle")
-            selected = {n:m for n,m in modules(bundle) if any(n == key[0] for key in ROUTES)}
+            needed = {key[0] for key in ROUTES} | {"game.level_states_controller", "game.level_transition_data",
+                                                   "game.mr_level_load_manager"}
+            selected = {n:m for n,m in modules(bundle) if n in needed}
             for (name, cls), required in ROUTES.items():
                 calls = inspect(selected[name], cls, required)
                 for caller, targets in required.items():
                     if not targets <= calls.get(caller, set()):
                         raise ValueError(f"{variant}: factory route changed at {cls}.{caller}")
-            print(f"{variant}: verified objective lookup, restart, creation and registration routes")
+            verify_targets(selected["game.game_modes.game_session"], selected["game.level_states_controller"],
+                           selected["game.level_transition_data"], selected["game.mr_level_load_manager"])
+            print(f"{variant}: verified objective factory result and transition-list truck at their movement sites")
     with zipfile.ZipFile(next(args.game.rglob("level_us_01_01.pak"))) as pak:
         member, = [name for name in pak.namelist() if name.replace("\\","/").endswith("/data_for_ssl.bin")]
         scene = pak.read(member)
