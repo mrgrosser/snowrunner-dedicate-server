@@ -4,6 +4,8 @@ import ctypes as c
 import json
 import os
 import re
+import socket
+import subprocess
 import time
 from pathlib import Path
 
@@ -27,6 +29,74 @@ class LobbyDataUpdate(c.Structure):
 class LobbyMemberChange(c.Structure):
     _fields_ = [("lobby", c.c_uint64), ("member", c.c_uint64),
                 ("actor", c.c_uint64), ("flags", c.c_uint32)]
+
+
+class LobbyGameCreated(c.Structure):
+    _fields_ = [("lobby", c.c_uint64), ("server", c.c_uint64), ("ip", c.c_uint32), ("port", c.c_uint16)]
+
+
+def association_control(bind, mm, lobby, seconds, steam_exe=None, open_invite=False):
+    """Advertise an ephemeral loopback socket in the probe's own private lobby."""
+    ptr, u64, integer = c.c_void_p, c.c_uint64, c.c_int
+    user = bind("SteamAPI_SteamUser_v021", ptr)()
+    if not user:
+        raise RuntimeError("Steam user unavailable")
+    self_id = bind("SteamAPI_ISteamUser_GetSteamID", u64, ptr)(user)
+    owner = bind("SteamAPI_ISteamMatchmaking_GetLobbyOwner", u64, ptr, u64)(mm, lobby)
+    if not self_id or owner != self_id:
+        raise RuntimeError("Only the probe owner's private lobby can run this control")
+    pipe = bind("SteamAPI_GetHSteamPipe", integer)()
+    frame = bind("SteamAPI_ManualDispatch_RunFrame", None, integer)
+    next_event = bind("SteamAPI_ManualDispatch_GetNextCallback", c.c_bool, integer, c.POINTER(Callback))
+    free = bind("SteamAPI_ManualDispatch_FreeLastCallback", None, integer)
+    set_server = bind("SteamAPI_ISteamMatchmaking_SetLobbyGameServer", None, ptr, u64, c.c_uint32, c.c_uint16, u64)
+    get_server = bind("SteamAPI_ISteamMatchmaking_GetLobbyGameServer", c.c_bool, ptr, u64, ptr, ptr, ptr)
+    before = presence_keys(bind, self_id)
+    callback = Callback()
+    observed = False
+    join_requested = False
+    packets = 0
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.setblocking(False)
+        address, port = 0x7f000001, listener.getsockname()[1]
+        set_server(mm, lobby, address, port, 0)
+        if steam_exe:
+            args = ([f"steam://joinlobby/{APP_ID}/{lobby}/{self_id}"] if open_invite else
+                    ["-applaunch", str(APP_ID), "+connect_lobby", str(lobby)])
+            subprocess.run([str(steam_exe.resolve(strict=True)), *args], timeout=10, check=True)
+            print("Requested retail Steam launch for this private lobby", flush=True)
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            frame(pipe)
+            while next_event(pipe, c.byref(callback)):
+                try:
+                    if callback.kind == 509 and callback.size >= LobbyGameCreated.port.offset + 2:
+                        event = LobbyGameCreated.from_address(callback.data)
+                        if (event.lobby, event.server, event.ip, event.port) == (lobby, 0, address, port):
+                            observed = True
+                    elif callback.kind == 333 and callback.size >= 16:
+                        requested_lobby, _ = (u64 * 2).from_address(callback.data)
+                        if requested_lobby == lobby:
+                            join_requested = True
+                finally:
+                    free(pipe)
+            try:
+                listener.recvfrom(65535)
+                packets += 1
+            except BlockingIOError:
+                pass
+            time.sleep(.025)
+        ip, numeric_port, server_id = c.c_uint32(), c.c_uint16(), u64()
+        associated = get_server(mm, lobby, c.byref(ip), c.byref(numeric_port), c.byref(server_id))
+        exact = associated and (ip.value, numeric_port.value, server_id.value) == (address, port, 0)
+    print(json.dumps({"association_readback_exact": exact, "matching_lobby_game_created": observed,
+                      "probe_received_matching_join_request": join_requested,
+                      "local_presence_key_names_unchanged": before == presence_keys(bind, self_id),
+                      "lobby_after": describe_lobby(bind, mm, lobby),
+                      "udp_datagrams": packets}), flush=True)
+    if not exact or not observed:
+        raise RuntimeError("Missing independent association readback or matching Steam callback")
 
 
 def observe_peer(bind, mm, lobby, guest, seconds, verify):
@@ -169,7 +239,8 @@ def inspect_invited_lobby(bind, mm, console_log):
     raise TimeoutError("No matching Steam lobby metadata update arrived")
 
 
-def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
+def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, verify_association=False,
+        launch_own_lobby=None, open_own_invite=None):
     steam = c.CDLL(str((bin_dir / "steam_api64.dll").resolve()))
 
     def bind(name, result, *arguments):
@@ -225,6 +296,10 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False):
         lobby = result.lobby
         print("Steam confirmed private lobby creation for app 1465360", flush=True)
         print(json.dumps(describe_lobby(bind, mm, lobby)), flush=True)
+        if verify_association or launch_own_lobby or open_own_invite:
+            association_control(bind, mm, lobby, seconds, launch_own_lobby or open_own_invite,
+                                open_invite=bool(open_own_invite))
+            return
         if verify_reader:
             set_data = bind("SteamAPI_ISteamMatchmaking_SetLobbyData", c.c_bool, ptr, u64, c.c_char_p, c.c_char_p)
             if not set_data(mm, lobby, b"reader_control", b"ok"):
@@ -267,7 +342,13 @@ if __name__ == "__main__":
     mode.add_argument("--invite-friend", help="Send one private invite to this exact display name")
     mode.add_argument("--inspect-invited", type=Path, help="Read latest accepted SnowRunner lobby from this Steam console log")
     mode.add_argument("--verify-reader", action="store_true", help="Set and read a diagnostic field on a disposable probe lobby")
+    mode.add_argument("--verify-association", action="store_true", help="Verify an isolated loopback game-server association on an owned private lobby")
+    mode.add_argument("--launch-own-lobby", type=Path, metavar="STEAM_EXE",
+                      help="Run the association control and start retail with +connect_lobby for this newly created lobby")
+    mode.add_argument("--open-own-invite", type=Path, metavar="STEAM_EXE",
+                      help="Open the Steam join URL for this newly created private lobby on its owner's PC")
     args = parser.parse_args()
     if args.seconds <= 0:
         parser.error("Duration must be positive")
-    run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited, args.verify_reader)
+    run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited, args.verify_reader,
+        args.verify_association, args.launch_own_lobby, args.open_own_invite)
