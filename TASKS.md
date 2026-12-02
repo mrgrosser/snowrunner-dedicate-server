@@ -1,5 +1,12 @@
 # Resume here
 
+## Native replication experiment queue
+
+1. In a private **two-licensed-client** control, start `tools/observe_backend_log.py <BackendLog.txt> --seconds 180` on the development client before the guest enters. Take independent chassis surveys before entry, after a visible guest CK1500 appears and after departure. Correlate the elapsed times with the normal session UI. Keep raw records local. An empty logger is a separate outcome from an unchanged chassis survey.
+2. During that control, compare the guest's actual entry map with `tools/guest_start_map.py` using the host's current level, its garage status and its same-region hub lookup result. Record the host start setting separately. Compare the visible guest clock with the clock on the selected level. The saved Black River fixture exercises only the open-garage case with retail inputs.
+3. On guest departure compare the before/after identity sets. Check the departing owner's truck independently of the host truck and its tracking association. Run `tools/inspect_received_entity.py <initial.pak>` for the installed build before attributing a disappearance to owner-scoped unload. Repeat with a guest that enters on foot to distinguish roster admission from truck creation.
+4. For the isolated Docker host, compare its admission interface with the real guest's observed sequence. Gate an entity-creation test on having both a normally admitted game peer and a game-owned entity/token associated with its active replication manager. The offline adapters take resolved inputs and cannot create that association.
+
 **Native host feasibility decision.** Start with [the four-architecture assessment](docs/native-host-feasibility.md). The existing Docker fixture has already exhausted what it can establish about delivery to the extension.
 
 **Next discriminating implementation test.** If a version-matched, authorized native host protocol or server runtime becomes available, start it alone in the isolated Docker lab, create a private world, and join from the licensed Windows guest through ordinary session admission. Verify map entry and a native remote truck created through the guest replication manager, followed by owner-scoped removal. If the available component is instead an engine-supported adapter SDK, first verify that it supplies the active replication context and can register one validated remote entity before its physical truck exists. Run the movement fixture only after one of those creation tests passes.

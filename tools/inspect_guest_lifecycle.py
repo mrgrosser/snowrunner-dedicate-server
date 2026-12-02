@@ -12,9 +12,50 @@ CLIENT = "network.mr_net_debug_client"
 MANAGER = "network.mr_net_entity_manager"
 CONNECTION = "network.mr_network_connection_manager"
 NATIVE = "network.mr_native_network"
+TRUCK = "network.mr_net_truck"
+
+
+def verify_construction(raw):
+    module = ScriptModule(raw)
+    records = list(fields(raw))
+    catalog = next(value for tag, value in records if tag == 4)
+    imports = [module.strings[dict(fields(value))[1]] for tag, value in fields(catalog) if tag == 1]
+    cls = next(dict(fields(value)) for tag, value in records if tag == 7
+               and module.strings[dict(fields(value))[1]] == "MrNetworkConnectionManager")
+    method = [value for tag, value in records if tag == 8][cls[6]]
+    body = dict(fields(method))
+    if module.strings[dict(fields(body[2]))[1]] != "__initializer":
+        raise ValueError("Connection manager has a different class initializer")
+    constants = [dict(fields(value)) for tag, value in fields(method) if tag == 4]
+    ops = [(word & 255, (word - 0x80000000) >> 8) for tag, word in fields(body[5]) if tag == 1]
+    members = module.members["MrNetworkConnectionManager"]
+    for field, expected in (("clientProtocol", "MrNetGameClient"), ("replication", "MrNetProtocolReplication")):
+        type_id = dict(fields(members[field][8]))[1]
+        typ = module.types[type_id]
+        if typ[1] != 4 or imports[dict(fields(typ[9]))[1]] != expected:
+            raise ValueError(f"Unexpected declared type for {field}")
+        matches = [i for i, row in enumerate(constants) if row.get(1) == 5 and row[6] == type_id]
+        if len(matches) != 1:
+            raise ValueError(f"Missing unique initializer type constant for {field}")
+        index = matches[0]
+        ctor = [(57, index), (4, 0), (58, index), (7, 0), (60, members[field][2])]
+        if not has(ops, ctor):
+            raise ValueError(f"Could not verify typed construction and storage of {field}")
+
+
+def verify_entity_protocol(raw):
+    truck = ScriptModule(raw)
+    owner = "NetTruckEntity"
+    token = (10, truck.members[owner]["syncToken"][2])
+    read_protocol = [(7, 0), token, (4, 0), (13, truck.foreign["NetToken", "GetReplication"])]
+    target = truck.foreign["MrNetProtocolReplication", "SetEntityIsPrioritySend"]
+    if not has(truck.body(owner, "SetPrioritySend"), read_protocol + [(4, 2), (13, target)]):
+        raise ValueError("Truck priority no longer dispatches through its own token's protocol")
 
 
 def verify_protocols(targets, client):
+    verify_construction(targets[CONNECTION])
+    verify_entity_protocol(targets[TRUCK])
     connection = ScriptModule(targets[CONNECTION])
     owner = "MrNetworkConnectionManager"
     member = connection.members[owner]
@@ -31,6 +72,10 @@ def verify_protocols(targets, client):
         raise ValueError("Game client no longer receives the installed replication instance")
     if connection.body(owner, "GetReplicationProtocol") != [(7, 0), replication, (18, 1)]:
         raise ValueError("Connection manager replication accessor changed")
+    clear = connection.body(owner, "ClearState")
+    clear_call = (13, connection.foreign["MrNetProtocolReplication", "Clear"])
+    if not has(clear, [(7, 0), replication, (4, 0), clear_call]) or (60, replication[1]) in clear:
+        raise ValueError("ClearState no longer clears the retained replication instance in place")
 
     policy = "MrNetReplicationSpawnPolicy"
     native = ScriptModule(targets[NATIVE])
@@ -50,7 +95,7 @@ def verify_protocols(targets, client):
 
 
 def verify(bundle):
-    targets = {name: raw for name, raw in modules(bundle) if name in (SESSION, CLIENT, MANAGER, CONNECTION, NATIVE)}
+    targets = {name: raw for name, raw in modules(bundle) if name in (SESSION, CLIENT, MANAGER, CONNECTION, NATIVE, TRUCK)}
     session = ScriptModule(targets[SESSION])
     client = ScriptModule(targets[CLIENT])
     verify_protocols(targets, client)

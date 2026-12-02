@@ -21,13 +21,17 @@ def decode_map(raw, limit=64 * 1024 * 1024):
     return decoded
 
 
+def campaign_data(path, raw):
+    return json.loads(raw.rstrip(b'\0'))[path.stem]['SslValue']
+
+
 def inspect(root):
     result = {'campaigns': [], 'map_files': [], 'source_sha256': {}}
     truck_types = set()
     for path in sorted(root.glob('CompleteSave*.cfg')):
         raw = path.read_bytes()
         result['source_sha256'][path.name] = hashlib.sha256(raw).hexdigest()
-        save = json.loads(raw.rstrip(b'\0'))[path.stem]['SslValue']
+        save = campaign_data(path, raw)
         profile = save['persistentProfileData']
         owned = profile.get('ownedTrucks', {})
         truck_types.update(owned)
