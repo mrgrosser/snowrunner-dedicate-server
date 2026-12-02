@@ -1,5 +1,7 @@
 # Architecture decisions
 
+The native lab negotiates world protocol v2 independently of the player's transport. One snapshot contains the assigned world and leased players along with fresh, registered vehicle transforms on its active map. An opt-in installed extension can acquire an idle grant at ordinary Steam startup. The active game supplies the map observation. Loading a retail campaign and creating a remote vehicle remain separate game-owned operations. [Native compatibility and evidence](docs/native-compatibility.md)
+
 ## Deployable host
 
 One non-root Linux process owns the authenticated UDP endpoint, pinned HTTPS checkpoint service and private HTTPS management dashboard. The application calls the existing world store and transport implementations. A Docker volume holds the SQLite world, telemetry and backups. A separate private volume holds the TLS identity, administration token, player enrollments and optional client archive. The same two volumes attach across image replacements. The game, Steam and the Windows client loader run exclusively on the player's PC.

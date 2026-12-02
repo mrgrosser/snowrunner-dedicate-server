@@ -30,6 +30,7 @@ lab() { compose --env-file "$lab_env" -p snowrunner-native-lab "$@"; }
 case "${1:-}" in
     up) lab config --quiet && lab up --build --detach --wait --wait-timeout 120 server ;;
     check) lab exec -T server python deployment/healthcheck.py ;;
+    install-client) lab exec -T server python -c "$(cat deployment/receive_client.py)" "${3:?supply trusted SHA256}" < "${2:?supply generic archive}" ;;
     restart) lab restart server && lab up --detach --wait --wait-timeout 120 --no-recreate server ;;
     stop) lab stop server ;;
     *) echo "Usage: sh deployment/native-lab.sh up|check|restart|stop" >&2; exit 2 ;;

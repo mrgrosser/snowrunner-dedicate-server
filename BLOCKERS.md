@@ -1,5 +1,11 @@
 # Blockers
 
+## Current native gates, December 2
+
+The stock game remained at its menu during the independent lobby test. Steam confirmed the association and delivered the join callback to the observer sharing that account. A separate licensed guest is needed to isolate callback delivery to retail. Its native application handshake and authoritative map initialization remain unknown.
+
+The install-once path crossed the authentication boundary from the retail main menu. A game-side consumer for the assigned map, an owned native remote entity and a supported simulation callback remain open. Static inspection identified level-pool, ownership and replication callbacks, but supplied no public ingress to dispatch against a live target. Verified server-directed moves of the live replica remain zero. [Evidence and next experiments](docs/native-compatibility.md)
+
 Two licensed Windows clients have authenticated to the Linux deployment and reported actual chassis samples. Vehicle model identification and game-side execution of a received movement command remain outstanding. A game-side simulation dispatch that moves the original remote truck remains open. A retail Steam client joining a shared running world and two-client live physics require separate acceptance. Previous investigations follow for reference.
 
 A private reference join requires a second licensed account on a second client. Designate one side host and one guest. The native host interface remains unknown. Installed network DLLs and configuration labels have not yielded a callable server boot path. No stock join or compatibility extension has passed Milestone 2.

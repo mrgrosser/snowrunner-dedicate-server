@@ -1,5 +1,9 @@
 # Changelog
 
+## December 2 native compatibility lab
+
+Added protocol v2 world and entity snapshots, stable enrollment-scoped player IDs, conditional startup grants and vehicle binding checks across map and garage transitions. Added isolated Compose deployment, restart and integrity verification, real-recording replay, and stock Steam association controls. [Results and deployed revisions](PROGRESS.md)
+
 ## Development baseline
 
 Added reproducible Windows build validation, redacted live socket observations, static hosting-label diagnostics and first-run findings. Retained the existing save inspector and its regression tests.
