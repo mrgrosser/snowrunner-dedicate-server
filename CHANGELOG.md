@@ -2,6 +2,8 @@
 
 ## December 2 native compatibility lab
 
+Released Windows client 0.2.4 to the isolated lab. Setup can enable or disable managed connection on ordinary Steam launch. A licensed client loaded its designated Black River slot, received 101 recorded frames through Docker and reconnected during play after a container restart. Stable production continues to serve 0.2.1.
+
 Added protocol v2 world and entity snapshots, stable enrollment-scoped player IDs, conditional startup grants and vehicle binding checks across map and garage transitions. Added isolated Compose deployment, restart and integrity verification, real-recording replay, and stock Steam association controls. [Results and deployed revisions](PROGRESS.md)
 
 ## Development baseline
