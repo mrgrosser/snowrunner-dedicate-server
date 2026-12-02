@@ -44,4 +44,20 @@ The specific missing integration is dispatch onto a valid game-owned script or s
 
 The stock CK1500 disables legacy synchronization and explicitly enables position and velocity for two of its six declared bodies, the root and `BoneBack_cdt`. The sample mod independently uses the same root setting plus `BoneCabin_cdt`. Saber documents these fields as selection of the physics bodies that co-op synchronizes. The inspected settings supply no peer, endpoint, vehicle creation call or callback into which a standalone receiver can submit a pose. The available CK1500 declarations therefore do not implement a standalone actor bridge. [Saber truck class guide](https://expeditions-guides.saber.games/truck_modding/getting_started/simple_truck_mod_from_scratch/step_5_creating_xml_file_of_truck_class/) · [Saber physics body reference](https://expeditions-guides.saber.games/truck_modding/tags_and_attributes_of_trucks/truck/physicsmodel/body/)
 
+## Which retail functions actually reference the move operation?
+
+**Static inspection, build 26218478.** Run `python tools/inspect_truck_dispatch.py "<game>/preload/paks/client/initial.pak"`. The inspector joins the global import record for `ForceMoveTruckTo` to a four-argument dispatch instruction sequence inside individual method bodies. Both the current-truck teleport and the separate-target transform blueprint provide positive controls. Resolving the import within each module avoids confusing unrelated member calls that use the same numeric slot.
+
+| Installed bundle | Matching methods | Matching sites |
+|---|---:|---:|
+| Release | 14 | 15 |
+| Profile | 16 | 17 |
+| Debug | 18 | 19 |
+
+The release network truck has one matching site, inside `OnTruckReviveAndReInit(truckDesc, forceGrounded, truckTransform, levelName_, ownerPeerId_)`. The general blueprint has one in `Start`. Creation, gateway and recovery code also use this operation. The cursor teleport method has a matching site only in the profile and debug bundles. The counts cover direct calls with this encoding. Native executable calls, dynamic dispatch and alternate encodings fall outside the search.
+
+The network truck result ties a specific lifecycle operation to the movement primitive. Its descriptor, level and owner arguments would all need valid game state. No observed execution establishes this callback as the source of per-frame motion or shows it preserves a registered actor across reinitialization. The Alaska recording contains positions with anonymous component IDs and cannot resolve callback execution. Before using this path, observe the stock revive event in a private session and use the existing chassis watcher to determine whether the original binding survives. Continuous motion still needs evidence from the simulation update path. No standalone vehicle movement was observed in this experiment.
+
+**Native frame investigation.** Run `python tools/inspect_physics_frames.py "<game>/Sources/Bin/SnowRunner.exe"` with Capstone 5.0.6 and pefile 2024.8.26. SHA-256 for the tested executable was `d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8`. Four unique diagnostics distinguished serialization and deserialization of the first scene-space frame and subsequent local-space frames. The on-disk code section measured approximately 8.0 bits of entropy per byte. The search found zero instruction-aligned RIP-relative LEA references to the beginnings of those four strings within Windows unwind ranges. This specific search does not identify the simulation consumer, interpolator or entity lifetime. The test read the installed file without running the target.
+
 **Retail reference.** Once a licensed co-op reference is available, follow one CK1500 through guest spawn, a turn and a change of truck. Track its root and rear separately, check their relation to the parked local chassis, and record the old and new target lifetimes. The existing Alaska recording contains anonymous component IDs and cannot identify either named body on its own. Evidence of a supported registration and simulation dispatch is still required before trying a standalone movement command.

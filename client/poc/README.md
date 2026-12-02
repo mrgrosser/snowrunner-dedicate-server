@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server Windows client 0.2.6
+# SnowRunner Dedicated Server experimental Windows client 0.2.7
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
@@ -13,6 +13,8 @@ With SnowRunner closed, double-click **Setup.cmd** and answer **Y** when asked w
 Select your campaign using SnowRunner's Load Game menu. This mode provides the network connection. Use Connect.cmd when you need supervised save-slot preparation, saved-vehicle association or checkpoint restoration.
 
 **Choose a different server world from the title screen.** On an opted-in Steam launch, focus SnowRunner and press **Ctrl+Shift+F9**. Choose an available world in the window and click **Join world**. Close the window to keep your current world. The server must advertise title-screen world selection. The choice lasts for this launch. Load the local campaign for the assigned map separately.
+
+**Join with a project-issued code.** In the same title-screen window, type the administrator's `SR-` code into **Project session code** and click **Join by code**. Wait for confirmation of the world assignment before closing the window. Your current enrollment must be eligible for that invitation. These codes belong to the experimental server and use the extension's title-screen window.
 
 ### Connect, play and return
 

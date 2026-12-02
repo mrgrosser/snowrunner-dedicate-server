@@ -114,6 +114,13 @@ class WorldAPITest(unittest.TestCase):
         self.assertNotEqual(second["udp_key"], grant["udp_key"])
         self.assertEqual(self.request("/world-snapshot", session=second)["world"], "second")
         self.request("/world-snapshot", session=grant, status=401)
+        heartbeat = f"SRW2 driver {int(now)} {secrets.token_hex(16)} level_main_menu -1 0".encode()
+        self.assertTrue(self.runtime.packet(signed(bytes.fromhex(second["udp_key"]), heartbeat), now))
+        fresh = dict(body, request_id=secrets.token_hex(16))
+        same_world = self.request(route, fresh, session=second)
+        self.assertEqual(same_world["world"], second["world"])
+        self.assertNotEqual(same_world["session"], second["session"])
+        self.assertEqual(same_world, self.request(route, fresh, session=second))
 
     def test_concurrent_conditional_joins(self):
         def offer():

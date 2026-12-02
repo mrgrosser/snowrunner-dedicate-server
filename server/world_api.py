@@ -124,7 +124,7 @@ class WorldAPI:
                 or not presence.get("managed") or presence.get("world") != source[0]
                 or not re.fullmatch(r"level_main_menu(?:_[a-z0-9]+)*", presence["level"])):
             raise Conflict("switch_requires_title_session")
-        if target == source[0]:
+        if target == source[0] and "code_digest" not in body:
             raise Conflict("already_selected")
         record = dispatch(r.db, {"op":"get","world":target})
         if "error" in record:
