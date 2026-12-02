@@ -5,6 +5,7 @@ from pathlib import Path
 import zipfile
 
 from inspect_remote_truck import inspect
+from inspect_level_truck_factory import method_info
 from inspect_truck_scripts import fields, modules
 from inspect_yard_restart import named_scene_record
 
@@ -60,6 +61,34 @@ def check(data):
         raise ValueError("Handler dispatch changed; re-check scheduling")
 
 
+def check_network_revive(data):
+    name = "OnTruckReviveAndReInit"
+    ops, slots, native = method_info(data, name)
+    def field(owner, key):
+        return 10, slots[owner, key]
+    def call(owner, key):
+        return 13, slots[owner, key]
+    def read_member(key):
+        return [(7,0), field("NetTruckEntity",key)]
+    chassis_truck = read_member("controller") + [field("TruckController","truck")]
+    saved = next(i for i in range(len(ops)) if ops[i:i+3] == chassis_truck and ops[i+3][0] == 59)
+    local = ops[saved+3][1]
+    destroy = locate(ops, [(7,local)] + read_member("trucksManager") + [(4,1),call("TrucksManager","DestroyTruck")])
+    records = list(fields(data))
+    strings = [v.decode() for k,v in records if k == 6]
+    method, = [list(fields(v)) for k,v in records if k == 8 and strings[dict(fields(dict(fields(v))[2]))[1]] == name]
+    constants = [dict(fields(raw)) for k,raw in method if k == 4]
+    types = [dict(fields(raw)) for k,raw in records if k == 5]
+    classes = [strings[dict(fields(raw))[1]] for k,raw in records if k == 7]
+    ctor, = [i for i,c in enumerate(constants) if c[1] == 5 and types[c[6]][1] == 1
+             and classes[types[c[6]][2]] == "TruckController"]
+    replace = locate(ops, [(57,ctor),(4,0),(58,ctor),(7,0),(60,slots["NetTruckEntity","controller"])])
+    pool = locate(ops, read_member("netEntityManager") + [(4,3),call("MrNetEntityManager","AddNetEntityToLevelPool")])
+    move = locate(ops, chassis_truck + [(8,0),(4,4),(13,native["ForceMoveTruckTo"])])
+    if not saved < destroy < replace < pool < move or (59,local) in ops[saved+4:destroy]:
+        raise ValueError("Re-check which physical truck receives the revive move")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("initial_pak", type=Path)
@@ -68,9 +97,10 @@ def main():
     with zipfile.ZipFile(args.initial_pak) as pak:
         for variant in ("release","profile","debug"):
             bundle = pak.read(f"[ssl_cache]/initial_{variant}.sslbundle")
-            data = next(v for n,v in modules(bundle) if n == "game.truck_manager.trucks_manager")
-            check(data)
-            print(variant, "verified registration, deregistration, and same-object create/move/add")
+            selected = {n:v for n,v in modules(bundle) if n in ("game.truck_manager.trucks_manager","network.mr_net_truck")}
+            check(selected["game.truck_manager.trucks_manager"])
+            check_network_revive(selected["network.mr_net_truck"])
+            print(variant, "verified subscription and same-object create/move/add; network revive replaces controller before move")
     if args.yard:
         with zipfile.ZipFile(args.yard) as pak:
             scene, = [p for p in pak.namelist() if p.replace("\\","/").endswith("/data_for_ssl.bin")]
