@@ -8,6 +8,13 @@ from inspect_truck_scripts import fields, inspect_module, modules
 
 # Match complete symbol-table entries. Do not emit account, endpoint or game data.
 STAGES = {
+    "ui.main_menu.recent_players.popup_crossplay_invite_by_code_controller": (
+        {"InviteSucceeded", "InviteFailed"}, {"AcceptInviteByCodeAsync"}),
+    "network.backend.crossplay.crossplay_party_controller": (
+        {"GetActiveInviteCode", "AcceptInviteByCodeAsync", "FireOnCodeGenerated", "CodeGenerationFailed"},
+        {"InviteCodeGetActive", "AcceptInviteCode"}),
+    "backend.matchmaking.matchmaking_party_invites": (
+        {"GetInviteCode", "ResetInviteCode", "InviteCodeGetActive", "AcceptInviteCode"}, set()),
     "network.party_invite_handler": (
         {"HandleInviteReceived", "ProcessInviteReceived", "InviteAccept"}, set()),
     "network.matchmaking.session.user_matchmaking_session": (
