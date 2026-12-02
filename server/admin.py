@@ -39,14 +39,22 @@ ROUTES = {
     "/api/settings": ("settings", {"world", "map", "hour"}),
     "/api/backups": ("backup", set()),
 }
-EVENT_TYPES = {"server_ready", "server_stopped", "session_authenticated", "session_expired",
+EVENT_TYPES = {"server_ready", "server_stopped", "session_authenticated", "session_left", "session_expired",
                "authentication_or_packet_rejected", *(action for action, _ in ROUTES.values())}
 
 
-def public_events(snapshot):
-    return [{"timestamp": event["timestamp"], "event": event["event"]}
-            for event in snapshot.get("recent_events", [])[:100]
-            if event.get("event") in EVENT_TYPES and type(event.get("timestamp")) in (int, float)]
+def public_events(snapshot, include_membership=False):
+    result = []
+    for event in snapshot.get("recent_events", [])[:100]:
+        if event.get("event") not in EVENT_TYPES or type(event.get("timestamp")) not in (int,float):
+            continue
+        item = {"timestamp":event["timestamp"], "event":event["event"]}
+        if (include_membership and item["event"] in ("session_authenticated","session_left")
+                and re.fullmatch(r"[a-z0-9_-]{1,32}",event.get("world") or "")
+                and re.fullmatch(r"[a-f0-9]{32}",event.get("player_id") or "")):
+            item.update(world=event["world"],player_id=event["player_id"])
+        result.append(item)
+    return result
 
 
 def backup_database(database, directory):
@@ -215,9 +223,8 @@ def make_server(bind, port, world, db_path, token_file, metrics, *, cert_file, k
                             snapshot["client_archive_available"] = True
                     except (OSError, RuntimeError):
                         snapshot["client_archive_available"] = False
-                    # Only structured event names and timestamps belong in the admin log.
-                    # Runtime diagnostics may also carry peer addresses or other transport detail.
-                    snapshot["recent_events"] = public_events(snapshot)
+                    # Keep the admin history limited to event names, times and validated membership fields.
+                    snapshot["recent_events"] = public_events(snapshot, include_membership=True)
                     with closing(sqlite3.connect(db_path, timeout=5)) as db:
                         snapshot["worlds"] = worlds(db)
                     snapshot["world"] = world() if callable(world) else world

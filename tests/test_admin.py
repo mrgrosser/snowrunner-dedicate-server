@@ -34,6 +34,8 @@ class AdminTest(unittest.TestCase):
         server = make_server("127.0.0.1", 0, lambda: self.active, self.db, token_file,
                              lambda: {"version": "test", "recent_events": [
                                  {"event": "server_ready", "timestamp": 1, "token": "secret"},
+                                {"event": "session_left", "timestamp": 3, "world": "test_world",
+                                 "player_id": "b"*32, "session":"secret"},
                                  {"event": "untrusted user-controlled event", "timestamp": 2}]},
                              cert_file=self.root / "host.pem", key_file=self.root / "tls.key",
                              settings={"enroll_player": self.enroll, "list_players": lambda: sorted(self.roster),
@@ -77,8 +79,10 @@ class AdminTest(unittest.TestCase):
         self.assertEqual(self.request("/api/backups", {}, extra={"Content-Type": "text/plain"})[0], 415)
         self.assertEqual(self.request("/api/players/enroll", {"player": "../bad"})[0], 400)
         clean = [{"event": "server_ready", "timestamp": 1}]
-        self.assertEqual(self.request("/api/status")[1]["recent_events"], clean)
-        self.assertEqual(self.request("/api/events.json")[1], {"events": clean})
+        left = {"event":"session_left","timestamp":3}
+        self.assertEqual(self.request("/api/status")[1]["recent_events"],
+                         clean+[dict(left,world="test_world",player_id="b"*32)])
+        self.assertEqual(self.request("/api/events.json")[1], {"events": clean+[left]})
 
     def test_client_archive_is_protected_and_path_fixed(self):
         self.assertFalse(self.request("/api/status")[1]["client_archive_available"])
