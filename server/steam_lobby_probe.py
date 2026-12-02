@@ -270,7 +270,7 @@ def inspect_invited_lobby(bind, mm, console_log):
 
 
 def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, verify_association=False,
-        launch_own_lobby=None, open_own_invite=None, associate_endpoint=None):
+        launch_own_lobby=None, open_own_invite=None, associate_endpoint=None, ping_endpoint=None):
     if associate_endpoint and not invite_friend:
         raise ValueError("An associated endpoint requires one explicitly selected Steam friend")
     steam = c.CDLL(str((bin_dir / "steam_api64.dll").resolve()))
@@ -297,6 +297,13 @@ def run(bin_dir, seconds, invite_friend, inspect_log=None, verify_reader=False, 
             raise RuntimeError("Unexpected Steam application context")
         if not bind("SteamAPI_ISteamApps_BIsSubscribedApp", c.c_bool, ptr, c.c_uint32)(apps, APP_ID):
             raise RuntimeError("Steam did not confirm the SnowRunner subscription")
+        if ping_endpoint:
+            if __package__:
+                from .steam_server_query import verify_private_server
+            else:
+                from steam_server_query import verify_private_server
+            verify_private_server(bind, ping_endpoint)
+            return
         if inspect_log:
             print(json.dumps(inspect_invited_lobby(bind, mm, inspect_log)), flush=True)
             return
@@ -373,6 +380,8 @@ def parse_arguments(argv=None):
     parser.add_argument("bin_dir", type=Path, help="SnowRunner/Sources/Bin")
     parser.add_argument("--seconds", type=int, default=180)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--ping-private-server", type=private_endpoint, metavar="PRIVATE_IPV4:PORT",
+                      help="Test the Steam server-browser query against an unlisted loopback control and the operator's LAN server")
     mode.add_argument("--invite-friend", action="append", help="Send one private invite to this exact display name")
     mode.add_argument("--inspect-invited", type=Path, help="Read latest accepted SnowRunner lobby from this Steam console log")
     mode.add_argument("--verify-reader", action="store_true", help="Set and read a diagnostic field on a disposable probe lobby")
@@ -398,4 +407,5 @@ def parse_arguments(argv=None):
 if __name__ == "__main__":
     args = parse_arguments()
     run(args.bin_dir, args.seconds, args.invite_friend, args.inspect_invited, args.verify_reader,
-        args.verify_association, args.launch_own_lobby, args.open_own_invite, args.associate_endpoint)
+        args.verify_association, args.launch_own_lobby, args.open_own_invite, args.associate_endpoint,
+        args.ping_private_server)

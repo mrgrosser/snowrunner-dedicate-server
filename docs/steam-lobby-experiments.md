@@ -72,3 +72,15 @@ On the development PC, sign into the licensed host Steam account and close its r
 The probe creates a private four-seat lobby and resolves a single matching Steam friend. Before sending that one invitation, it checks ownership, Steam's matching game-server-created callback, and the exact IP/port readback. A failed check aborts before the invitation. Only RFC 1918 addresses and ports 1 through 65535 are accepted. The observer closes the lobby when the timer expires.
 
 Have the guest accept once through Steam. Record the guest's visible result and timestamp. The host reports Steam's acceptance of the invite request, observed guest membership events, legacy P2P requests and received packet sizes as separate observations. `udp_datagrams: null` means the advertised endpoint belongs to the external Docker host, so its count must come from the host-side observation. Compare the timestamps before crediting discovery, game recognition, handshake or world entry. No two-account run of this command has been credited.
+
+### Direct Steam server-browser query
+
+Real licensed Windows Steam client and isolated LAN Docker lab, December 2. This experiment uses the published `ISteamMatchmakingServers::PingServer` interface to query a single operator-supplied address. It creates no lobby, publishes no server listing, and sends no invitation. The private lobby controls above exercise a separate interface. The retail reference has yet to demonstrate that SnowRunner uses server-browser queries when joining a co-op lobby. [Valve's direct server-query API](https://partner.steamgames.com/doc/api/ISteamMatchmakingServers#PingServer)
+
+Run `python3 deployment/verify_native_lab.py --traffic` in the lab VM checkout before and after this command with the lab idle. Replace the executable, game directory, and address/port placeholders.
+
+```powershell
+& '<64-bit-python.exe>' .\server\steam_lobby_probe.py '<SnowRunner-Sources-Bin>' --ping-private-server '<Docker-LAN-IPv4>:<published-UDP-port>'
+```
+
+The probe first passes an ephemeral loopback endpoint to the licensed Steam API and observes a 25-byte `A2S_INFO` query. Its socket intentionally remains silent. Steam returned `ServerFailedToRespond` for that control and independently for the Docker endpoint. Over the final run the Docker UDP count rose from 1 to 2, authenticated packets stayed at 0, and the container start time stayed fixed. An earlier run also produced a failed callback against the lab and an increase from 0 to 1. An experimental loopback reply in the earlier run failed to establish a positive success-callback control, so only the observed outgoing request and actual failure callback qualify as controls. The lab's current UDP game port is reachable but supplies no recognized Steam server-browser response. The distinct-account private-lobby experiment above remains the stock world-entry test.
