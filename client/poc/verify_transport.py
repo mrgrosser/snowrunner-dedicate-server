@@ -132,3 +132,51 @@ def verify_steam_start(fixture, managed_home, runtime):
         assert invitation["code"] not in (managed_home/"connection.ini").read_text()
     finally:
         native.close()
+
+
+def verify_owned_pair(fixture, root, certificate, enroll, issue, revoke, players_to_test):
+    """Run the actual code-to-session and witness consumers with synthetic CK1500 inputs."""
+    from contextlib import ExitStack
+    import time
+    from manager import enable_steam_start
+    with ExitStack() as stack:
+        players = {}
+        for player in players_to_test:
+            home = root / player
+            home.mkdir()
+            shutil.copyfile(certificate,home/"host.pem")
+            enable_steam_start(home,validated(enroll(player)))
+            private = issue(player)
+            native = NativeClient(fixture,home)
+            stack.callback(native.close)
+            native.send("connect-title")
+            native.send("redeem-title "+private["code"])
+            entry = json.loads((home/"native-state.json").read_bytes())["entry_session"]
+            native.send("enter-pickup-map")
+            # Same native descriptor on both clients must still yield two independent owners.
+            (home/"pickup-witness.txt").write_text(
+                f"{entry} {native.process.pid} 1 {time.time_ns()//1_000_000} 000000000000abcd 64\n")
+            native.send("witness 1")
+            players[player] = native,home
+        orientation="1 0 0 0 1 0 0 0 1"
+        for i,(native,_) in enumerate(players.values()):
+            native.send(f"put 1 {i*2000} 500 0 0 "+orientation)
+        ids=set()
+        for i,(who,(native,home)) in enumerate(players.items()):
+            native.send("receive")
+            state=json.loads((home/"native-state.json").read_bytes())
+            peer,=state["peers"]
+            assert peer["player"]!=who and peer["vehicle"]!=state["vehicle"]
+            assert peer["position_mm"]==[(1-i)*2000,500,0]
+            ids.add(peer["vehicle"])
+        assert len(ids)==2
+        left,right=players_to_test
+        players[left][0].send("put 1 20000 500 1000 9000 0 0 1 0 1 0 -1 0 0")
+        players[right][0].send("receive")
+        turned,=json.loads((players[right][1]/"native-state.json").read_bytes())["peers"]
+        assert turned["player"]==left and turned["position_mm"]==[20000,500,1000]
+        assert turned["heading_centideg"]==9000 and turned["orientation"]==[0,0,1,0,1,0,-1,0,0]
+        revoke(left)
+        players[right][0].send("receive")
+        assert not json.loads((players[right][1]/"native-state.json").read_bytes())["peers"]
+    print("Two code-joined Windows transports registered distinct owned entities and observed removal on revocation.")

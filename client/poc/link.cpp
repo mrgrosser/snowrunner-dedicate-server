@@ -16,6 +16,7 @@
 #include "steam_grant.hpp"
 #include "peer_state.hpp"
 #include "world_picker.hpp"
+#include "pickup_launch.hpp"
 
 namespace fs = std::filesystem;
 namespace {
@@ -55,7 +56,31 @@ struct Link {
     std::unique_ptr<TitleSession> title_session;
     std::string switch_id, switch_target;
     std::string verified_pid, verified_binding;
+    ULONGLONG next_witness_check = 0;
+    bool launch_pickup_witness = false;
+    void check_pickup(const fs::path& dir, const std::string& level, const ChassisPose& pose) {
+        if (!automatic || !title_session || !full_pose || level!="level_us_01_01" || assigned_level!=level) return;
+        auto binding=std::to_string(pose.binding);
+        if (!vehicle.empty() && verified_binding==binding) return;
+        vehicle.clear();
+        if (GetTickCount64()<next_witness_check) return;
+        next_witness_check=GetTickCount64()+1000;
+        // Only the read-only save/live witness writes this bounded, session-specific receipt.
+        std::error_code error;
+        auto path=dir/"pickup-witness.txt";
+        if (fs::file_size(path,error)>256 || error) return;
+        std::ifstream file(path);
+        std::string entry,pid,generation,identity,anchor,extra;
+        long long stamp=0;
+        if (!(file>>entry>>pid>>generation>>stamp>>identity>>anchor) || file>>extra ||
+            entry!=entry_session || pid!=std::to_string(GetCurrentProcessId()) || generation!=binding ||
+            stamp<utc_ms()-10000 || stamp>utc_ms()) return;
+        auto id=title_session->register_pickup(identity,anchor);
+        if (id.empty()) return;
+        vehicle=std::move(id); verified_binding=binding; verified_pid=pid;
+    }
     long long clock_offset_ms = 0;
+    long long world_revision = -1;
 
     ~Link() {
         if (socket != INVALID_SOCKET) closesocket(socket);
@@ -157,6 +182,7 @@ struct Link {
         }
         if (!use_key(grant.udp_key)) return false;
         world=grant.world;
+        launch_pickup_witness=by_code;
         title_session->world=world;
         SecureZeroMemory(title_session->session.data(),title_session->session.size());
         title_session->session=std::move(grant.session);
@@ -270,10 +296,13 @@ void publish_status(const fs::path& dir, const Link* link, const std::string& le
         << ",\"observation_id\":\"" << (link && link->managed && accepted ? link->observation_id : "") << "\""
         << ",\"authenticated\":" << (accepted ? "true" : "false")
         << ",\"assigned_level\":\"" << (link && link->automatic && accepted ? link->assigned_level : "")
-        << "\",\"entry_session\":\"" << (link && link->automatic && accepted ? link->entry_session : "")
+          << "\",\"world_revision\":" << (link && accepted ? link->world_revision : -1)
+          << ",\"entry_session\":\"" << (link && link->automatic && accepted ? link->entry_session : "")
         << "\",\"level\":\"" << level << "\",\"world\":\"" << (link ? link->world : "")
         << "\",\"player\":\"" << (link ? link->player : "") << "\",\"vehicle\":\""
-        << (link ? link->vehicle : "") << "\",\"live_vehicle_identity_verified\":false";
+          << (link ? link->vehicle : "") << "\",\"live_vehicle_identity_verified\":"
+          << (pose && accepted && link && link->automatic && link->full_pose && !link->vehicle.empty() &&
+              link->verified_binding==std::to_string(pose->binding) ? "true" : "false");
     if (pose && accepted) {
         out << ",\"binding\":" << pose->binding << ",\"position_m\":";
         json_array(out, pose->position);
@@ -315,8 +344,9 @@ bool heartbeat(Link& link, const std::string& level) {
                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
     if (accepted) {
         link.assigned_level = target;
+        link.world_revision = revision;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.7 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.8 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -412,6 +442,7 @@ DWORD WINAPI run(void*) {
                 if (accepted && !level.starts_with("level_main_menu")) {
                     pose = sensor.pose();
                     if (pose && sensor.level() == level) {
+                        link.check_pickup(dir,level,*pose);
                         status += send_pose(link, level, *pose) ?
                             " | truck telemetry acknowledged" : " | truck telemetry unacknowledged";
                     } else pose.reset();
@@ -436,6 +467,11 @@ DWORD WINAPI run(void*) {
             });
             if (GetTickCount64() >= next_status) {
                 publish_status(dir, connection.get(), level, accepted, pose, peers);
+                if (connection && connection->launch_pickup_witness && accepted) {
+                    connection->launch_pickup_witness = false;
+                    if (title() && connection->assigned_level == "level_us_01_01")
+                        start_pickup_witness(dir, connection->entry_session);
+                }
                 next_status = GetTickCount64() + 500;
             }
             if (previous != status) { log_state(dir, status); previous = status; }

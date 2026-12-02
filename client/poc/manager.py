@@ -14,10 +14,10 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
-FILES = ("dinput8.dll", "DedicatedLink.asi")
+FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
 
 
 def digest(path):
@@ -84,9 +84,11 @@ def install(game, payload, home):
     if set(checks) != set(FILES):
         raise ValueError("Invalid package manifest.")
     record, previous = {}, {}
+    sources = {name: payload / name for name in FILES}
+    sources["PickupWitness.exe"] = payload.parent / "SnowRunnerClient.exe"
     for name in FILES:
         dest = game / name
-        if digest(payload / name) != checks[name]:
+        if digest(sources[name]) != checks[name]:
             raise ValueError(f"Damaged package file: {name}")
         current = digest(dest) if dest.exists() else None
         entry = old.get("files", {}).get(name, {})
@@ -104,11 +106,11 @@ def install(game, payload, home):
                 # Exclusive creation also protects an existing loader installed during setup.
                 with dest.open("xb") as stream:
                     changed.append(name)
-                    stream.write((payload / name).read_bytes())
+                    stream.write(sources[name].read_bytes())
             else:
                 if dest.read_bytes() != original:
                     raise ValueError(f"{name} changed during install")
-                replace(dest, (payload / name).read_bytes())
+                replace(dest, sources[name].read_bytes())
                 changed.append(name)
         replace(manifest, json.dumps({"version": VERSION, "game": str(game), "files": record}).encode())
     except Exception:
@@ -126,7 +128,9 @@ def uninstall(home):
     record = json.loads(manifest.read_text())
     owned = []
     for name in FILES:
-        entry = record["files"][name]
+        entry = record["files"].get(name)
+        if entry is None:
+            continue
         dest = Path(record["game"]) / name
         if entry["owned"] and dest.exists():
             if digest(dest) != entry["hash"]:
@@ -135,7 +139,8 @@ def uninstall(home):
     for dest in owned:
         dest.unlink(missing_ok=True)
     manifest.unlink()
-    for name in ("connection.ini", "host.pem", "connection.log", "previous.log", "steam-start.ini"):
+    for name in ("connection.ini", "host.pem", "connection.log", "previous.log", "steam-start.ini",
+                 "pickup-permit.json", "pickup-title.json", "pickup-witness.txt"):
         (home / name).unlink(missing_ok=True)
 
 
@@ -270,7 +275,10 @@ def enable_steam_start(home, cfg):
 def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-    if args.action in ("connect", "worlds"):
+    if args.action == "watch-pickup":
+        from witness_pickup import witness
+        witness(home, home / "pickup-permit.json", 240, args.entry, args.pid)
+    elif args.action in ("connect", "worlds"):
         from world_connection import connect
         connect(args, home)
     elif args.action == "steam-start":
@@ -312,6 +320,9 @@ def run(args):
             if receipt.exists():
                 configure(home, enrollment, cert)
         print(f"Installed and authenticated to {profile['world']}. Use Connect.cmd to supervise a disposable campaign.")
+        if args.pickup_permit or args.enable_pickup:
+            from witness_pickup import enroll
+            enroll(home, args.pickup_permit, profile, {item["world"] for item in available})
         if args.choose_launch:
             answer = input("Connect automatically to this world when you launch SnowRunner through Steam? "
                            "[Y enables, N disables, Enter keeps current setting] ").strip().lower()
@@ -387,6 +398,12 @@ def main():
     subs.add_parser("steam-start", help="Opt into an idle session on normal Steam launch").add_argument("mode", choices=("enable","disable"))
     setup = subs.add_parser("setup", help="Install and verify adjacent private enrollment.json and host.pem")
     setup.add_argument("--game-bin", type=Path)
+    permit = setup.add_mutually_exclusive_group()
+    permit.add_argument("--pickup-permit", type=Path, help="Opt in with an explicit disposable campaign permit")
+    permit.add_argument("--enable-pickup", action="store_true", help="Opt in with this enrollment's registered disposable campaign")
+    watch = subs.add_parser("watch-pickup", help=argparse.SUPPRESS)
+    watch.add_argument("--entry", required=True)
+    watch.add_argument("--pid", required=True, type=int)
     setup.add_argument("--choose-launch", action="store_true", help="Ask whether to connect automatically on Steam launch")
     subs.add_parser("install", help="Install or upgrade").add_argument("--game-bin", required=True, type=Path)
     config = subs.add_parser("configure")

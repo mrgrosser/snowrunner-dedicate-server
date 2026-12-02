@@ -1,8 +1,17 @@
 # Resume here
 
+## Operation Playable POC
+
+| Workstream | Executable action | Acceptance |
+|---|---|---|
+| A, playable entry | Completed with a normally launched retail client and the verified disposable slot. | 0.2.8 registered the active CK1500, Docker received its complete transform and an independently enrolled observer matched its identity and pose. |
+| B, vehicle integration | Trace game-owned creation, tracking and release to a validated level/session source, then attempt a stationary remote spawn and a one-metre move only when that source exists. | Visible separate CK1500, independent readback and stationary local truck. |
+| C, PROS | Compare SDK role predicates and actual receiver paths to the active retail party lifecycle. | Distinguish observed roles from independent registration authority. |
+| D, server and extension QA | Run the code lab verifier with `--pair` on a separate diagnostic world, then test the save/live witness from a fresh retail code grant. | The native transport pair passed independent registration, motion, turn and cleanup. The physical two-client test remains open. |
+
 **Active stock work.** In a licensed private crossplay reference session, observe the host opening the stock invitation-code panel, then closing and reopening it. Compare party generation, party update, active-code retrieval and matchmaking registration events in that order of UI actions. Retain event names, ordering and outcomes. A subsequent guest acceptance can establish the transition through matchmaking to transport and map load. The current retail build binds the stock code UI to the PROS party interface. The SDK's separate standalone interface still lacks a verified independent enrollment path.
 
-**Active extension work.** The 0.2.7 retail title-screen code trial passed. Next, redeem a fresh code with a dedicated disposable campaign, verify the current slot permit, then follow the game-owned Load Game flow. Record the post-load map heartbeat and visual scene separately from the signed title assignment. The compiled transport check is repeatable with `deployment/verify_code_lab.py`. [Acceptance and rollback](PROGRESS.md)
+**Next gameplay experiment.** Inspect the retail entity manager's registration and level-pool handoff at creation of one remote CK1500 in a licensed reference session. Match the entity, owner and level to its later removal, using read-only observations. Before attempting server-directed placement, establish how the extension can submit the descriptor and receive a valid game-owned entity on the simulation thread. The existing signed drive already reaches the receiver. [Native truck evidence](docs/native-vehicle-integration.md)
 
 **Crossplay code entry is the priority for public joining.** Both independent Steam invite attempts finished with no observed guest membership or legacy P2P request. The guest reports that enabling crossplay made the stock code-entry control available. Use `tools/inspect_native_session.py` to check the retail code path. On build 26218478 all three variants contain the popup's success/failure handlers and the crossplay party controller's code acceptance/generation handlers. The matchmaking party-invites module exposes declarations for retrieving, resetting and accepting a code. These are local script metadata. They supply no verified server registration contract. The next external dependency is a supported way to register a headless host under a service identity and obtain a code the retail resolver accepts. No personal Steam invite is part of the public design. A project-issued extension code would need its own resolver and a separately labeled acceptance test.
 

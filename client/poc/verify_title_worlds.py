@@ -8,7 +8,8 @@ import time
 
 from verify_package import Config, Runtime, port, serve
 from manager import enable_steam_start, validated
-from verify_transport import verify_steam_start
+from verify_transport import verify_owned_pair, verify_steam_start
+from lan_world import change
 import socket
 
 
@@ -39,6 +40,11 @@ def main():
                         raise
                     time.sleep(.05)
             verify_steam_start(args.fixture.resolve(),home,runtime)
+            with runtime.lock:
+                change(runtime.db,"pickup_yard","level_us_01_01",12)
+            verify_owned_pair(args.fixture.resolve(),root,cfg.config/"host.pem",runtime.enroll,
+                              lambda name: runtime.world_api.codes.issue("pickup_yard","private",name,60),
+                              runtime.revoke,("left","right"))
             print("Native fixture authenticated two different assigned maps from the title and preserved the saved default.")
         finally:
             stop.set()

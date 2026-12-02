@@ -184,6 +184,7 @@ def main():
             runtime.db.close()
         client("uninstall")
         assert loader.exists() and not (game / "DedicatedLink.asi").exists()
+        assert not (game / "PickupWitness.exe").exists()
         assert (remote / "CompleteSave3.cfg").is_file()
         assert not (root / "profile/SnowRunnerDedicatedPOC/connection.ini").exists()
         print("Packaged EXE passed collision refusal, shared loader preservation, install, upgrade, enrollment, "

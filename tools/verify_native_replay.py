@@ -38,16 +38,16 @@ def verify_process(pid):
         kernel.CloseHandle(handle)
 
 
-def read_state(path):
+def read_state(path, world=WORLD):
     data = json.loads(path.read_bytes())
-    require(data.get("authenticated") is True and data.get("world") == WORLD and data.get("level") == LEVEL
+    require(data.get("authenticated") is True and data.get("world") == world and data.get("level") == LEVEL
             and 0 <= time.time_ns()//1_000_000 - data["captured_at_ms"] < 3000,
             "Retail receiver is stale or outside the authenticated Black River lab")
     return data
 
 
 def observe(path, original, player, vehicle, sent, observed):
-    state = read_state(path)
+    state = read_state(path,original["world"])
     require((state["player"], state["game_pid"]) == (original["player"], original["game_pid"]),
             "Retail receiver changed during playback")
     for peer in state["peers"]:
@@ -63,12 +63,13 @@ def observe(path, original, player, vehicle, sent, observed):
         observed.add(idx)
 
 
-def run(capture, kit, path):
+def run(capture, kit, path, *, code=None):
     frames = read_capture(capture)
-    original = read_state(path)
+    world,port,https = ("code_yard",40622,40623) if code else (WORLD,38622,38623)
+    original = read_state(path,world)
     verify_process(original["game_pid"])
     cfg = json.loads((kit/"enrollment.json").read_bytes())
-    require(cfg["world"] == WORLD and int(cfg["port"]) == 38622 and int(cfg["https_port"]) == 38623
+    require(cfg["world"] == WORLD and int(cfg["port"]) == port and int(cfg["https_port"]) == https
             and cfg["player"] != original["player"], "Expected separate isolated lab enrollment")
     player = cfg["player"]
     tls = ssl.create_default_context(cafile=str(kit/"host.pem"))
@@ -77,12 +78,13 @@ def run(capture, kit, path):
     def api(path, body=None, **kwargs):
         return request(tls, cfg["host"], int(cfg["https_port"]), path, headers, body, **kwargs)
     _, offset = api("/worlds", sample_clock=True)
-    grant = api("/world-session", {"world":WORLD, "protocol_versions":[2],
-                                    "if_idle":True, "request_id":secrets.token_hex(16)})
-    headers.update({"X-Session":grant["session"], "X-World":WORLD})
+    grant = (api("/world-session/code",dict(code=code,request_id=secrets.token_hex(16))) if code else
+             api("/world-session", {"world":world, "protocol_versions":[2],
+                                     "if_idle":True, "request_id":secrets.token_hex(16)}))
+    headers.update({"X-Session":grant["session"], "X-World":world})
     sent, observed = {}, set()
     try:
-        require(grant["protocol_version"] == 2 and grant["level"] == LEVEL, "Unexpected lab session")
+        require(grant["world"] == world and grant["protocol_version"] == 2 and grant["level"] == LEVEL, "Unexpected lab session")
         vehicle = api("/vehicles/register", {"identity":"00000000b1ac0001","map":LEVEL,"anchor":"1488"})["vehicle"]
         key = bytes.fromhex(grant["udp_key"])
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -96,7 +98,7 @@ def run(capture, kit, path):
                     observe(path, original, player, vehicle, sent, observed)
                     now = time.monotonic()
                     if now >= heartbeat:
-                        require(exchange(sock,key,"SRW1",player,LEVEL,"-1 0",offset)[0].decode() == WORLD,
+                        require(exchange(sock,key,"SRW1",player,LEVEL,"-1 0",offset)[0].decode() == world,
                                 "Lab heartbeat did not confirm world")
                         heartbeat = now + 4
                     if now >= due:
@@ -116,6 +118,18 @@ def run(capture, kit, path):
                 time.sleep(.04)
     finally:
         api("/world-session/leave", {})
+    if code:
+        deadline=time.monotonic()+4
+        while time.monotonic()<deadline:
+            final=read_state(path,world)
+            if not any(peer["player"]==player for peer in final["peers"]):
+                break
+            time.sleep(.1)
+        require(not any(peer["player"]==player for peer in final["peers"]), "Replay sender was not removed")
+        require(original.get("vehicle") and final.get("vehicle")==original["vehicle"]
+                and final["entry_session"]==original["entry_session"]
+                and math.dist(original["position_m"],final["position_m"]) < .1,
+                "Parked local truck changed during replay")
     indices = sorted(observed)
     require(len(indices) >= 2, "No changing sequence reached the retail receiver")
     span = max(math.dist(frames[indices[0]][2:5],frames[i][2:5]) for i in indices)/1000

@@ -1,5 +1,6 @@
 """Exercise the built Windows extension transport against the isolated Docker code lab."""
 import argparse
+import hmac
 import json
 from pathlib import Path
 import secrets
@@ -16,10 +17,10 @@ from protocol_smoke import request, require
 client_dir = Path(__file__).resolve().parents[1] / "client"
 sys.path[:0] = [str(client_dir / "poc"), str(client_dir)]
 from manager import enable_steam_start, validated
-from verify_transport import NativeClient
+from verify_transport import NativeClient, verify_owned_pair
 
 
-def verify(ssh, fixture):
+def verify(ssh, fixture, pair=False, retail_capture=None):
     container = "snowrunner-code-lab-server-1"
     def read_config(name):
         return subprocess.check_output([*ssh, "sudo", "-n", "docker", "exec", container,
@@ -52,14 +53,51 @@ def verify(ssh, fixture):
         else:
             raise RuntimeError("Management SSH tunnel never became ready")
         world, level = "code_yard", "level_us_01_01"
+        if pair:
+            # Keep generated poses out of the world used by the retail trial.
+            world = "pair_transport"
         if not any(w["world"] == world for w in catalog["worlds"]):
             manage("worlds/create", dict(world=world, map=level, hour=12))
+        if pair:
+            enrolled = set()
+            owners = {}
+            def revoke(name):
+                if name in enrolled:
+                    manage("players/revoke", dict(player=name))
+                    enrolled.remove(name)
+            def enroll(name):
+                result = manage("players/enroll", dict(player=name))
+                subject = b"snowrunner-public-player-id-v1\0" + name.encode("ascii")
+                owners[name] = hmac.digest(bytes.fromhex(result["key"]),subject,"sha256")[:16].hex()
+                enrolled.add(name)
+                cleanup.callback(revoke, name)
+                return result
+            def issue(name):
+                result=manage("codes/issue",dict(world=world,access="private",player=name,ttl_seconds=120))
+                cleanup.callback(manage,"codes/revoke",dict(code_id=result["code_id"]))
+                return result
+            players = tuple("pair_" + secrets.token_hex(6) for _ in range(2))
+            verify_owned_pair(fixture.resolve(),home,cert,enroll,issue,revoke,players)
+            revoke(players[1])
+            events=manage("status")["recent_events"]
+            for owner in owners.values():
+                transitions=[e["event"] for e in reversed(events) if e.get("player_id")==owner and e.get("world")==world]
+                require(transitions==["session_authenticated","session_left"],"Missing or duplicate membership transition")
+            return
         player = "codecheck_" + secrets.token_hex(5)
         config = validated(manage("players/enroll", dict(player=player)))
         cleanup.callback(manage, "players/revoke", dict(player=player))
         require(config["world"] != world, "Expected distinct origin and destination worlds")
         invitation = manage("codes/issue", dict(world=world, access="private", player=player, ttl_seconds=120))
         cleanup.callback(manage, "codes/revoke", dict(code_id=invitation["code_id"]))
+        if retail_capture:
+            import os
+            sys.path.insert(0,str(client_dir.parent/"tools"))
+            from verify_native_replay import run
+            (home/"enrollment.json").write_text(json.dumps(config))
+            state_path=Path(os.environ["LOCALAPPDATA"])/"SnowRunnerDedicatedPOC/native-state.json"
+            print(json.dumps(run(retail_capture,home,state_path,code=invitation["code"])))
+            return
         enable_steam_start(home, config)
         native = NativeClient(fixture.resolve(), home)
         cleanup.callback(native.close)
@@ -81,7 +119,10 @@ if __name__ == "__main__":
     parser.add_argument("identity", type=Path)
     parser.add_argument("known_hosts", type=Path)
     parser.add_argument("fixture", type=Path)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--pair", action="store_true", help="Verify two native transports, independent entity IDs, a turn and removal")
+    mode.add_argument("--retail-capture",type=Path, help="Replay a recorded Black River drive to the parked registered retail receiver")
     args = parser.parse_args()
     verify(["ssh", "-i", str(args.identity), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
             "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + str(args.known_hosts),
-            args.ssh_host], args.fixture)
+            args.ssh_host], args.fixture,args.pair,args.retail_capture)

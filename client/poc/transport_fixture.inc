@@ -32,6 +32,14 @@ int wmain(int argc, wchar_t** argv) {
             input >> code;
             ok=level.starts_with("level_main_menu") && link.select_world(code,true) && heartbeat(link,level);
             if (ok) publish_status(dir,&link,level,true,std::nullopt,peers);
+        } else if (command == "enter-pickup-map") {
+            level="level_us_01_01";
+            ok=link.automatic && heartbeat(link,level) && link.full_pose;
+        } else if (command == "witness") {
+            ChassisPose pose;
+            input >> pose.binding;
+            link.check_pickup(dir,level,pose);
+            ok=link.verified_binding==std::to_string(pose.binding) && !link.vehicle.empty();
         } else if (command == "expect-denied") {
             ok=!link.open(dir,launch_id);
         } else if (command == "connect") {

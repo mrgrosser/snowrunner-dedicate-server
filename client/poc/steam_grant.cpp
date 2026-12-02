@@ -202,3 +202,21 @@ SteamGrant TitleSession::select(const std::string& target, const std::string& id
     SecureZeroMemory(input.data(),input.size());
     return parse_grant(std::move(response),by_code ? "" : target,public_player,true);
 }
+
+std::string TitleSession::register_pickup(const std::string& identity, const std::string& anchor) const {
+    if (!endpoint(host,port,player,bearer) || !identifier(world) || !token(session) ||
+        !std::regex_match(identity,std::regex("[a-f0-9]{16}")) ||
+        !std::regex_match(anchor,std::regex("[0-9]{1,4}"))) return {};
+    auto input = headers(bearer,player)+"header = \"X-World: "+world+"\"\nheader = \"X-Session: "+session+
+        "\"\ndata = \"{\\\"identity\\\":\\\""+identity+"\\\",\\\"anchor\\\":\\\""+anchor+
+        "\\\",\\\"map\\\":\\\"level_us_01_01\\\"}\"\n";
+    auto response = https(directory,"https://"+host+":"+port+"/vehicles/register",input);
+    SecureZeroMemory(input.data(),input.size());
+    if (!response.ends_with("\n200")) return {};
+    try {
+        auto record=winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(response.substr(0,response.size()-4)));
+        auto vehicle=winrt::to_string(record.GetNamedString(L"vehicle"));
+        if (winrt::to_string(record.GetNamedString(L"world"))==world && token(vehicle)) return vehicle;
+    } catch (const winrt::hresult_error&) {}
+    return {};
+}

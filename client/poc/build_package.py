@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "0.2.7"
+VERSION = "0.2.8"
 LOADER = "0fe291f24e3a15ea942fab8756e1fa89b4a8860ace1db604cfbfad5401a51e05"
 
 
@@ -31,8 +31,6 @@ def main():
     if importlib.metadata.version("pyinstaller") != "6.16.0":
         p.error("Install PyInstaller 6.16.0 in the build environment.")
     build = ROOT / "build/poc-client"
-    subprocess.run([a.cmake, "-S", str(HERE), "-B", str(build), "-A", "x64"], check=True)
-    subprocess.run([a.cmake, "--build", str(build), "--config", "Release"], check=True)
     a.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         workspace = Path(tmp)
@@ -46,9 +44,15 @@ def main():
             "--paths", str(ROOT / "tools"),
             "--distpath", str(package), "--workpath", str(workspace / "work"),
             "--specpath", str(workspace), str(HERE / "manager.py")], check=True)
+        helper_hash = sha(package / "SnowRunnerClient.exe")
+        subprocess.run([a.cmake, "-S", str(HERE), "-B", str(build), "-A", "x64",
+                        f"-DPICKUP_WITNESS_SHA256={helper_hash}"], check=True)
+        subprocess.run([a.cmake, "--build", str(build), "--config", "Release"], check=True)
         shutil.copyfile(a.loader, payload / "dinput8.dll")
         shutil.copyfile(build / "Release/DedicatedLink.asi", payload / "DedicatedLink.asi")
-        (payload / "files.json").write_text(json.dumps({f.name: sha(f) for f in payload.iterdir()}, indent=2))
+        files = {f.name: sha(f) for f in payload.iterdir()}
+        files["PickupWitness.exe"] = helper_hash
+        (payload / "files.json").write_text(json.dumps(files, indent=2))
         shutil.copyfile(HERE / "README.md", package / "README.md")
         shutil.copyfile(HERE / "Setup.cmd", package / "Setup.cmd")
         shutil.copyfile(HERE / "Connect.cmd", package / "Connect.cmd")

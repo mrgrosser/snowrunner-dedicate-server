@@ -57,7 +57,7 @@ class WorldPicker {
                 140,200,94,32,panel,reinterpret_cast<HMENU>(2),cls.hInstance,nullptr);
             CreateWindowW(L"STATIC",L"Project session code",WS_CHILD|WS_VISIBLE,
                 12,239,200,18,panel,nullptr,cls.hInstance,nullptr);
-            code = CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_UPPERCASE,
+            code = CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_UPPERCASE|ES_AUTOHSCROLL,
                 12,260,200,28,panel,nullptr,cls.hInstance,nullptr);
             SendMessageW(code,EM_SETLIMITTEXT,22,0);
             CreateWindowW(L"BUTTON",L"Join by code",WS_CHILD|WS_VISIBLE|WS_TABSTOP,

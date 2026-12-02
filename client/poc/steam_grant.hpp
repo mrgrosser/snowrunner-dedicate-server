@@ -26,4 +26,5 @@ struct TitleSession {
     std::vector<std::string> worlds();
     std::map<std::string,std::string> levels;
     SteamGrant select(const std::string& target, const std::string& request_id, bool by_code) const;
+    std::string register_pickup(const std::string& identity, const std::string& anchor) const;
 };
