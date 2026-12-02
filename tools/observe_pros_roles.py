@@ -1,4 +1,5 @@
 """Sample the two creation predicates in the installed Windows PROS SDK, read-only."""
+import argparse
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -54,6 +55,9 @@ def layout(module, read):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--samples", type=int, choices=range(1, 601), metavar="1..600", default=3)
+    args = parser.parse_args()
     if ctypes.sizeof(ctypes.c_void_p) != 8:
         raise RuntimeError("Run the observer with 64-bit Python")
     module = game_module()
@@ -78,14 +82,15 @@ def main():
 
     try:
         root, slots = layout(module, read)
-        for sample in range(3):
+        for sample in range(args.samples):
             context = int.from_bytes(read(root, 8), "little")
             observed = {role: bool(context and int.from_bytes(read(context + offset, 8), "little"))
                         for role, offset in slots.items()}
             if context != int.from_bytes(read(root, 8), "little"):
                 raise RuntimeError("SDK context changed during the sample")
-            print(json.dumps({"sample": sample + 1, "initialized": bool(context), **observed}))
-            if sample != 2:
+            print(json.dumps({"sample": sample + 1, "utc_ms": time.time_ns() // 1_000_000,
+                              "initialized": bool(context), **observed}), flush=True)
+            if sample + 1 < args.samples:
                 time.sleep(1)
     finally:
         kernel.CloseHandle(handle)

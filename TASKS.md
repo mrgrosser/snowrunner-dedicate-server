@@ -1,5 +1,9 @@
 # Resume here
 
+**Native host feasibility decision.** Start with [the four-architecture assessment](docs/native-host-feasibility.md). The existing Docker fixture has already exhausted what it can establish about delivery to the extension.
+
+**Next discriminating implementation test.** If a version-matched, authorized native host protocol or server runtime becomes available, start it alone in the isolated Docker lab, create a private world, and join from the licensed Windows guest through ordinary session admission. Verify map entry and a native remote truck created through the guest replication manager, followed by owner-scoped removal. If the available component is instead an engine-supported adapter SDK, first verify that it supplies the active replication context and can register one validated remote entity before its physical truck exists. Run the movement fixture only after one of those creation tests passes.
+
 **The independent Linux/Windows lab is staged.** The code-lab container has its persistent `code_yard` world, a limited synthetic enrollment, a stable vehicle identity, a surveyed spawn 6 m from the real player, and the existing Black River recording. Windows was left authenticated and parked in the designated disposable slot. Recheck the process and a fresh receipt on resume. Private screenshots and before/during/after surveys are in the ignored `deployment/private/synth-retail` directory.
 
 **Exact next integration run.** Once a candidate game-side consumer can submit to the active game-managed spawn policy, launch that development build into the same disposable Black River world. Start independent chassis observation, then run the following on the VM:

@@ -57,6 +57,12 @@ For an independent runtime check, run `python tools/observe_pros_roles.py` from 
 
 In one running retail process with Steam, EOS and PROS loaded, the observer recorded an initialized SDK and both role-presence predicates false in three samples over two seconds. This establishes that loading PROS and initializing its SDK can occur with both special host modes inactive. The running client's menu, party membership and map were not independently attributed during this interval. Repeat the observer across a separately confirmed retail session transition to test whether either role appears temporarily.
 
+### Does PROS start the simulation?
+
+On the SDK build identified above, three further wrappers were decompiled from the local Ghidra project. The server signaling-connect wrapper checks the SDK context, selects an existing server or standalone role object and delegates through its interface. With neither role object it returns an error. The standalone plugin-endpoint getter requires the standalone object and returns endpoint information. The server game-map tag setter passes a string to its server-role object. None of these wrapper bodies starts a SnowRunner level, installs the gameplay replication protocol or creates a truck. Their indirect callees are a limit of this result. No account operations or signaling requests were executed.
+
+A read-only inventory of the running isolated Linux image identified x86-64 Linux and the project's Python host. No SnowRunner, PROS, Hydra5 or MrNet-named native host, library or SDK header appeared under the app, local library or optional software directories. This check establishes the contents of the inspected installation only. Saber's public description attributes stock hosting to a participating player. The public account portal lists player-facing SnowRunner services. Neither page supplies a dedicated runtime or host enrollment contract. [Connection model](https://support.saber.games/hc/en/snowrunner/articles/snow-runner-connection-issues-8) · [Account portal](https://saber.games/)
+
 ## What remains to verify
 
 The UI and SDK evidence identifies a party-level invitation boundary. The static host and guest code establishes separate transport-initiation steps. It does not establish a complete successful runtime sequence linking the two, a public third-party service identity, or the code issuer's deployment policy. No service-side traffic was generated in this investigation.
