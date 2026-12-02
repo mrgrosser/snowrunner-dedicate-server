@@ -49,7 +49,7 @@ struct Link {
     SOCKET socket = INVALID_SOCKET;
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     Bytes key{};
-    std::string player, world, vehicle, observation_id;
+    std::string player, world, vehicle, observation_id, assigned_level, entry_session;
     bool managed = false, full_pose = false, automatic = false;
     std::string verified_pid, verified_binding;
     long long clock_offset_ms = 0;
@@ -114,6 +114,7 @@ struct Link {
             }
             managed=true;
             session=std::move(grant.session);
+            entry_session = nonce(); // Public correlation value, independent of session credentials.
             if (!use_key(grant.udp_key)) return false;
             vehicle.clear(); verified_binding.clear(); verified_pid.clear(); observation_id.clear();
         }
@@ -239,7 +240,9 @@ void publish_status(const fs::path& dir, const Link* link, const std::string& le
         << ",\"game_pid\":" << GetCurrentProcessId()
         << ",\"observation_id\":\"" << (link && link->managed && accepted ? link->observation_id : "") << "\""
         << ",\"authenticated\":" << (accepted ? "true" : "false")
-        << ",\"level\":\"" << level << "\",\"world\":\"" << (link ? link->world : "")
+        << ",\"assigned_level\":\"" << (link && link->automatic && accepted ? link->assigned_level : "")
+        << "\",\"entry_session\":\"" << (link && link->automatic && accepted ? link->entry_session : "")
+        << "\",\"level\":\"" << level << "\",\"world\":\"" << (link ? link->world : "")
         << "\",\"player\":\"" << (link ? link->player : "") << "\",\"vehicle\":\""
         << (link ? link->vehicle : "") << "\",\"live_vehicle_identity_verified\":false";
     if (pose && accepted) {
@@ -279,11 +282,12 @@ bool heartbeat(Link& link, const std::string& level) {
     long long revision, remote_ms;
     int hour;
     const bool accepted = (input >> world >> target >> revision >> hour >> remote_ms) && !(input >> extra) &&
-               world == link.world && revision >= 0 && 0 <= hour && hour < 24 &&
+               world == link.world && std::regex_match(target,std::regex("(mod_)?level_[a-z0-9_]{1,64}")) && revision >= 0 && 0 <= hour && hour < 24 &&
                elapsed <= 1500 && remote_ms >= start_wall - 30000 && remote_ms <= start_wall + 30000;
     if (accepted) {
+        link.assigned_level = target;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.4 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.5 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;

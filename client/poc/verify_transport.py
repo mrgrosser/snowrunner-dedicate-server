@@ -100,7 +100,9 @@ def verify_steam_start(fixture, managed_home, runtime):
         native.send("connect-title")
         status = json.loads((managed_home/"native-state.json").read_bytes())
         assert status["authenticated"] and status["level"] == "level_main_menu" and status["world"] == runtime.world
+        assert status["assigned_level"] == "level_us_01_01" and len(status["entry_session"]) == 32
         active = runtime.world_api.selected["test_guest"]["session"]
+        assert status["entry_session"] != active
         other = NativeClient(fixture,managed_home)
         try:
             other.send("expect-denied")

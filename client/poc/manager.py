@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi")
