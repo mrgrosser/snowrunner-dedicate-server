@@ -121,7 +121,7 @@ class WorldAPI:
         presence = r.sessions.get(player, {})
         if ("startup_request" not in binding or binding["protocol_version"] != 2
                 or not presence.get("managed") or presence.get("world") != source[0]
-                or not presence["level"].startswith("level_main_menu")):
+                or not re.fullmatch(r"level_main_menu(?:_[a-z0-9]+)*", presence["level"])):
             raise Conflict("switch_requires_title_session")
         if target == source[0]:
             raise Conflict("already_selected")

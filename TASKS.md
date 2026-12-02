@@ -1,5 +1,9 @@
 # Resume here
 
+The isolated entry candidate uses `deployment/native-lab.sh --candidate`, with separate image, storage and ports. From its clean VM checkout run `python3 deployment/verify_entry_lab.py` for the non-disruptive menu-switch preflight. Select the Black River assignment while the development game is on its title screen, confirm the Docker grant changes, then run the guarded stock-menu driver on the independently verified disposable slot. Record a fresh in-game map and post-load scene. Never use the earlier slot digest after an autosave.
+
+For tonight's stock experiment, use the separate licensed guest, first check retail-to-retail joining and then accept one invite from the independent lobby. No drive is needed to establish native recognition. Require a visible separate, game-owned truck before requesting motion. [Stock experiment command and observation points](docs/steam-lobby-experiments.md#two-pc-test-with-the-docker-endpoint)
+
 December 2 native priority. The stock observer experiment is complete. The next stock test requires a separate licensed guest. The development PC already joined the lab from normal Steam startup and loaded its designated Black River slot through the game's Load Game menu.
 
 The lab is healthy at `ae4a5d8`, with the 0.2.4 download verified. The development client is restored. For the next stock window, take the first `python3 deployment/verify_native_lab.py --traffic` reading, then run the [two-PC command](docs/steam-lobby-experiments.md#two-pc-test-with-the-docker-endpoint) once the guest is ready. Read the counters again on the same container boot. For the extension test issue new, separate lab enrollments.

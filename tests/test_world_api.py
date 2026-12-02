@@ -109,6 +109,8 @@ class WorldAPITest(unittest.TestCase):
         self.request(route, choose, session=old, status=409)
         self.assertTrue(beat(old,self.level))
         self.request(route, choose, session=old, status=409)
+        self.assertTrue(beat(old,"level_main_menuyard"))
+        self.request(route, choose, session=old, status=409)
         self.assertTrue(beat(old,"level_main_menu_us19"))
         self.request(route, dict(choose,world="absent"), session=old, status=404)
         self.request(route, choose, session=old, player="reader", status=401)
