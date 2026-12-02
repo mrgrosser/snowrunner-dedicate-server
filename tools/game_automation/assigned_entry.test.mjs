@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enterAssignedCampaign } from "./assigned_entry.mjs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enterAssignedCampaign, localEntryPermit } from "./assigned_entry.mjs";
 
 function fixture() {
     const context = {
@@ -57,4 +61,38 @@ test("a map sensor on a loading screen cannot prove playable arrival",async()=>{
     const {game,context}=fixture();
     game.waitFor=async()=>({state:"loading",focused:true});
     await assert.rejects(enterAssignedCampaign(game,context),/playable screen/);
+});
+
+test("the permit binds the certificate, disposable slot record and exact campaign content", t=>{
+    const profile=mkdtempSync(join(tmpdir(),"assigned-entry-"));
+    t.after(()=>rmSync(profile,{recursive:true,force:true}));
+    const remote=join(profile,"1465360","remote");
+    mkdirSync(remote,{recursive:true});
+    const digest = value => createHash("sha256").update(value).digest("hex");
+    const registration=JSON.stringify({slot:2,remote});
+    const file=join(remote,"CompleteSave1.cfg");
+    const save=level=>JSON.stringify({CompleteSave1:{SslValue:{lastLoadedLevel:level}}})+"\0";
+    const campaign=save("level_us_01_01");
+    const permit={world:"lab",player:"driver",slot:2,level:"level_us_01_01",
+        serverCertificateSha256:digest("local test pin"),sourceRegistrationSha256:digest(registration),
+        campaignSha256:digest(campaign)};
+    const permitFile=join(profile,"entry.json");
+    const pinnedCert=join(profile,"host.pem"), registered=join(profile,"disposable.json");
+    writeFileSync(permitFile,JSON.stringify(permit));
+    writeFileSync(pinnedCert,"local test pin");
+    writeFileSync(registered,registration);
+    writeFileSync(file,campaign);
+    const guard=localEntryPermit(profile,permitFile);
+    guard.verifySave();
+    writeFileSync(pinnedCert,"other");
+    assert.throws(()=>guard.verifySave(),/certificate/);
+    writeFileSync(pinnedCert,"local test pin");
+    writeFileSync(registered,JSON.stringify({slot:1,remote}));
+    assert.throws(()=>guard.verifySave(),/registration/);
+    writeFileSync(registered,registration);
+    const other=save("level_us_02_01");
+    writeFileSync(file,other);
+    assert.throws(()=>guard.verifySave(),/Campaign changed/);
+    writeFileSync(permitFile,JSON.stringify({...permit,campaignSha256:digest(other)}));
+    assert.throws(()=>localEntryPermit(profile,permitFile).verifySave(),/another map/);
 });
