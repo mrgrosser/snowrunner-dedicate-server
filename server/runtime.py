@@ -19,7 +19,7 @@ import checkpoint
 from lan_world import WorldEndpoint, change
 from world_store import dispatch, migrate
 from world_api import WorldAPI
-from world_snapshot import WorldSnapshots
+from world_snapshot import WorldSnapshots, player_id
 
 
 LEASE_SECONDS = 15
@@ -120,6 +120,10 @@ class Runtime:
             self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("CREATE TABLE IF NOT EXISTS runtime_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
             self.db.execute("CREATE TABLE IF NOT EXISTS runtime_events (id INTEGER PRIMARY KEY, stamp REAL, event TEXT)")
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(runtime_events)")}
+            for column in ("world", "player_id"):
+                if column not in columns:
+                    self.db.execute(f"ALTER TABLE runtime_events ADD COLUMN {column} TEXT")
             self.db.execute("""CREATE TABLE IF NOT EXISTS vehicle_telemetry
                 (world TEXT, player TEXT, level TEXT, x INTEGER, y INTEGER, z INTEGER, heading INTEGER,
                 stamp REAL, PRIMARY KEY(world,player))""")
@@ -157,10 +161,12 @@ class Runtime:
     def read_world(self):
         return dispatch(self.db, {"op": "get", "world": self.world})
 
-    def event(self, name):
+    def event(self, name, membership=None):
         with self.lock, self.db:
             stamp = time.time()
-            self.db.execute("INSERT INTO runtime_events(stamp,event) VALUES (?,?)", (stamp, name))
+            self.db.execute("INSERT INTO runtime_events(stamp,event,world,player_id) VALUES (?,?,?,?)",
+                            (stamp,name,membership["world"] if membership else None,
+                             membership["player_id"] if membership else None))
             self.db.execute("DELETE FROM runtime_events WHERE id <= (SELECT MAX(id)-200 FROM runtime_events)")
             print(json.dumps({"timestamp": stamp, "event": name}), flush=True)
 
@@ -195,6 +201,8 @@ class Runtime:
             endpoint = self.endpoint_for(session["world"], session["managed"])
             endpoint.live_poses.pop(player.encode(), None)
             endpoint.last_report.pop(player, None)
+            if session["managed"]:
+                self.event("session_left",session)
 
     def revoke(self, player):
         with self.lock:
@@ -270,12 +278,13 @@ class Runtime:
             self.udp_authenticated += 1
             level = fields[4].decode("ascii")
             if player not in self.sessions:
-                self.sessions[player] = dict(player=player, world=world, managed=bool(binding), vehicle_id=binding.get("vehicle"),
+                self.sessions[player] = dict(player=player, player_id=player_id(player,self.keys[player]),
+                    world=world, managed=bool(binding), vehicle_id=binding.get("vehicle"),
                     authenticated=True, connected_at=now,
                     last_heartbeat=now, level=level, client_version=None, vehicle_model=None,
                     steam_build=None, position_mm=None, heading_centideg=None, last_telemetry=None,
                     accepted_packets=0, packet_counts={}, last_packet_at=None, last_protocol=None)
-                self.event("session_authenticated")
+                self.event("session_authenticated", self.sessions[player] if binding else None)
             session = self.sessions[player]
             protocol = fields[0].decode("ascii")
             session["accepted_packets"] += 1
@@ -357,7 +366,7 @@ class Runtime:
             now = time.time()
             self.expire(now)
             record = self.read_world()
-            recent = self.db.execute("SELECT stamp,event FROM runtime_events ORDER BY id DESC LIMIT 100").fetchall()
+            recent = self.db.execute("SELECT stamp,event,world,player_id FROM runtime_events ORDER BY id DESC LIMIT 100").fetchall()
             previous = []
             for player, owner, summary in self.db.execute(
                     "SELECT player,enrollment,summary FROM session_diagnostics WHERE world=?", (self.world,)):
@@ -371,7 +380,8 @@ class Runtime:
                         world_revision=record["revision"], active_map=record["state"]["active_map"],
                         uptime_seconds=int(time.monotonic()-self.started), connection_errors=self.errors,
                         udp_received=self.udp_received, udp_authenticated=self.udp_authenticated,
-                        recent_events=[dict(timestamp=t, event=e) for t, e in recent],
+                        recent_events=[dict(timestamp=t,event=e,**({"world":w,"player_id":p} if w else {}))
+                                       for t,e,w,p in recent],
                         previous_sessions=previous, checkpoint_activity=activity,
                         connected_players=[dict(s, packet_counts=dict(s["packet_counts"]),
                             duration_seconds=int(now-s["connected_at"])) for s in self.sessions.values()])

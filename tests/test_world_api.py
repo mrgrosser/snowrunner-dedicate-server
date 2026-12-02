@@ -110,6 +110,9 @@ class WorldAPITest(unittest.TestCase):
         heartbeat = f"SRW2 driver {int(now)} {secrets.token_hex(16)} level_main_menu -1 0".encode()
         self.assertTrue(self.runtime.packet(signed(bytes.fromhex(grant["udp_key"]), heartbeat), now))
         second = self.request(route, body, session=grant)
+        events = [e for e in self.runtime.metrics()["recent_events"] if e.get("player_id")==grant["player_id"]]
+        self.assertEqual([(e["event"],e["world"]) for e in events],
+                         [("session_left","first"),("session_authenticated","first")])
         self.assertEqual(self.request(route, body, status=None), (409, {"error":"session_occupied"}))
         self.assertEqual(self.request(route, body, session=grant), second)
         self.assertNotEqual(second["udp_key"], grant["udp_key"])

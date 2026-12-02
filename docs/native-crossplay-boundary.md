@@ -47,6 +47,16 @@ Ghidra decompilation shows that the standalone code operation requires an initia
 
 No inspected artifact establishes public enrollment for either server surface, permission to redistribute the SDK, or a working independent login for SnowRunner. The exposed symbols identify a technical distinction without proving that enrollment is impossible. A developer-named user connection operation is not evidence of a project service identity.
 
+### Creation, activation and observation in retail
+
+Ghidra decompilation of ten further SDK operations showed that both creation functions check *both* mode slots. Either occupied slot rejects a second creation. They represent mutually exclusive modes within this SDK context. Creation and activation are separate operations. The server activation predicate, lifecycle notifications for game started and finished, and client acceptance all require the server slot. Client acceptance delegates to a subordinate interface. Standalone session-data submission and standalone code connection require the other slot. These wrappers implement service-facing lifecycle and admission operations. They provide no evidence that the SDK runs the SnowRunner map, server simulation or truck replication.
+
+The executable's delay-import table contains compiler, texture and Steam libraries. It adds no PROS functions. Searches of the installed executable found neither SDK role prefix as plain ASCII or UTF-16LE, while the party-code and matchmaking-session prefixes were present in ASCII. These are bounded static checks. They cannot exclude computed symbol names or calls routed indirectly through the SDK.
+
+For an independent runtime check, run `python tools/observe_pros_roles.py` from 64-bit Windows with pefile installed while the licensed development game is running. The observer locates the loaded SDK, checks its digest and verifies both exported predicates' machine code against disk. It samples the same two object-presence conditions as those predicates, using read-only process access. It reports three booleans per sample and makes no game or SDK calls.
+
+In one running retail process with Steam, EOS and PROS loaded, the observer recorded an initialized SDK and both role-presence predicates false in three samples over two seconds. This establishes that loading PROS and initializing its SDK can occur with both special host modes inactive. The running client's menu, party membership and map were not independently attributed during this interval. Repeat the observer across a separately confirmed retail session transition to test whether either role appears temporarily.
+
 ## What remains to verify
 
 The UI and SDK evidence identifies a party-level invitation boundary. The static host and guest code establishes separate transport-initiation steps. It does not establish a complete successful runtime sequence linking the two, a public third-party service identity, or the code issuer's deployment policy. No service-side traffic was generated in this investigation.
