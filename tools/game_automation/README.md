@@ -1,5 +1,17 @@
 # SnowRunner development desktop automation
 
+### One-use stock CK1500 placement
+
+The Summer Proving Grounds experiment uses the stock catalog and a calibrated preview on the development machine. The game, camera, original truck positions and preview must match the calibration before the Add action can run. The private preview image stays on that machine. This gate is opt-in and has no background listener.
+
+With the CK1500 preview staged, the managed desktop operator calls `prepare(directory, gamePid)` in `proving_add.mjs`. Run the following command with the ignored trial directory and the lab VM's pinned identity files.
+
+```text
+python deployment/deliver_stock_spawn.py <user@lab-vm> <identity-file> <known-hosts-file> <trial-directory>
+```
+
+This commits the fixed placement intent in the separate Docker world `pg_spawn_trial`. Delivery uses the authenticated SSH session to the lab VM. Pass the SHA-256 digest printed by that command to the managed driver's `consume` function. The receiver compares the digest, grant lifetime, challenge, process, active map, player and stock preview, claims the grant locally, and clicks Add once. A lost click acknowledgement requires a fresh scene survey. Each successful creation still needs independent game-side readback. This experiment requires a prepared catalog on the development desktop.
+
 This toolkit drives the licensed game on the Windows development desktop. The caller supplies its managed Computer Use `sky` object. The JS driver never generates desktop-wide input. The helper accepts screenshot bytes on stdin and checks foreground ownership when invoked with `--foreground`.
 
 Build the helper from a normal terminal with the Windows 10 SDK and .NET Framework installed.

@@ -6,7 +6,7 @@
 |---|---|
 | POC-A, code to playable Black River | Passed with the 0.2.7 and 0.2.8 extensions. In 0.2.8 the game registered the CK1500 and Docker supplied its complete transform to an independent observer. |
 | POC-B, two connected retail clients with independently registered vehicles | Open. Two compiled extension transports exercised the code and entity protocol against Docker. |
-| POC-C, visible game-owned remote CK1500 | Open. The stock entity manager can create and release remote trucks. The extension still needs a validated means of submitting an entity to that manager. |
+| POC-C, visible game-owned remote CK1500 | Partial. An authenticated Docker lab command created a visible, separately registered CK1500 at one surveyed Summer Proving Grounds pad through the stock catalog. Automatic remote-player association and creation during ordinary gameplay remain open. |
 | POC-D, remote movement and turning | Open. Requires visible motion of the remote retail actor and independent readback. |
 | POC-E, independent driving | Open. Requires two simultaneous real players. |
 | POC-F, two-player reconnect and recovery | Open. Previous checkpoint tests cover individual components. |
