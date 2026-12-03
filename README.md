@@ -19,7 +19,7 @@ The SHARED-2 trial used clients 0.2.12 and 0.2.14. The development PC loaded the
 | Vehicle identity and ownership | The client matched the active chassis to a unique saved pickup. The server bound its persistent ID to the enrolled owner. After reconnect the owner still had exactly one registered vehicle. |
 | Parking and recovery | In the retail trial the CK1500 moved about 7.56 m. A repeat trial committed the final parking checkpoint at revision 4. After a zero-player container restart, the saved position, orientation and ID matched on return. |
 | Shared campaign entry | After an authorized one-time setup, SnowRunner's ordinary loader displayed two differently owned pickups parked 19.89 m apart. The receiving player retained control of their own. Reconnect produced one physical chassis per checkpoint. |
-| Regression coverage | All 154 tests passed on the 0.3.1 source. They include interrupted slot exchange, inventory mismatch after a sale, transaction replay, revision conflicts and the earlier parking safeguards. |
+| Regression coverage | All 157 tests passed on the 0.3.2 source. They include interrupted slot exchange, account-file backup, inventory mismatch after a sale, transaction replay, revision conflicts and the earlier parking safeguards. |
 
 The 0.2.9 trial started with a deployed, player-controlled pickup on Steam build 26218478, using a disposable Black River campaign and the install-once Windows extension.
 
