@@ -9,7 +9,7 @@
 
 ## Historical native replication experiments
 
-**December 3 priority.** The map, roster and clock work is frozen. Use the [stage and symbol index](docs/native-lifecycle-index.md) for the outstanding vehicle work.
+**December 3 experiment plan.** The following reference cases are retained for use when they answer a specific client integration question. See the [stage and symbol index](docs/native-lifecycle-index.md) for prior findings.
 
 1. When two licensed participants are available, park the observer's local truck in a private retail session. Run `python tools/capture_retail_lifecycle.py --reader-dir <installed-reader> --backend-log <stock-BackendLog.txt> --seconds 180 > <new-private-jsonl>` before the other participant enters. Hold each phase for at least two completed chassis surveys. Have the guest deploy a CK1500, move and turn, park, then leave. Retain local screenshots of each transition and relative times. Avoid map changes and local vehicle swaps during the capture.
 2. Run `python tools/summarize_retail_lifecycle.py < <private-jsonl>` in a shell supporting stdin redirection (in PowerShell use `Get-Content <private-jsonl> | python tools/summarize_retail_lifecycle.py`). Match qualified stock replication, load and unload records **by their per-run log alias**. Compare the physical trajectory, local chassis and screenshots independently. Peer identity, log alias and physical alias require a separate link before concluding ownership or attributing motion to a native state update. Report missing channels individually.

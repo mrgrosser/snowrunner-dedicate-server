@@ -1,4 +1,12 @@
-# Playable alpha
+# Persistent multiplayer world
+
+**December 3, 2026.** Built and deployed `ad86bfe` to the isolated persistence Compose project on the Linux host. The 74 Python regression tests passed, including Docker-issued code redemption and checkpoint conflict handling. The deployed verifier used two temporary enrollments to register distinct vehicles, exchange authenticated full poses and read the shared map registry. It checked owner-only inventory, a map-scoped delta, and retention after both players left. After an actual Docker restart, the zero-player world retained its settings, revision, vehicle IDs and transforms. The returning enrollment recovered the same checkpoint and vehicle ID. SQLite integrity passed. The production container remained healthy with the same identity and start time.
+
+PERSIST-1, PERSIST-2 and the server contract for PERSIST-4 passed with synthetic protocol clients. PERSIST-3 passed at the enrollment, binding and checkpoint API. Prior licensed trials demonstrated restore in a designated test slot. This release still needs retail reconciliation and duplicate-deployment acceptance. Fuel, damage, upgrades, add-ons, cargo, trailers and exact deployment state remain unverified. Shared gameplay progression needs a client reporting path.
+
+**Native evidence for this increment.** No new Steam callback, retail managed entry, loaded map, attributed retail vehicle state or visible game-side movement was exercised. Prior evidence and the independent client integration gates are recorded in [the native compatibility design](docs/native-compatibility.md#persistent-world-snapshot-consumption). PERSIST-5 through PERSIST-7 remain open.
+
+## Earlier playable alpha evidence
 
 **December 3 native vehicle sprint.** Compiled retail code in release, profile and debug ties the typed truck constructor to session-manager acquisition and the receiving entity's pool insertion. Descriptor provenance now reaches both ordinary physical factory calls. Native class annotations, token annotations and local/remote class compatibility diagnostics narrow the unresolved receive operation to selection and registration of the game-owned instance. The exact dispatcher remains unidentified. The installed loader context and the examined blueprint creation path could not supply a typed, registered entity to it. No Docker-directed truck spawn, movement or removal was demonstrated.
 

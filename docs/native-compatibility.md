@@ -4,6 +4,8 @@ The [native crossplay boundary](native-crossplay-boundary.md) traces stock code 
 
 ## Persistent world snapshot consumption
 
+Saber documents retail co-op as peer-to-peer, with one player's game hosting and storing the session. The published retail connection flow provides no independent admission or entity-registration interface for the Docker registry. [Saber SnowRunner connection guide](https://support.saber.games/hc/en/snowrunner/articles/snow-runner-connection-issues-8)
+
 The Docker world owns durable vehicle identity, ownership and last accepted state. The retail client owns the loaded map, the local vehicle and the physical representation it sees. Keep the project session, the loaded game scene and the native multiplayer session separately observable.
 
 | Stage | Evidence at `5624ce8` | Integration gate |
