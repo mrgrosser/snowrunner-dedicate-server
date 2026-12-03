@@ -1,5 +1,40 @@
 # Persistent multiplayer world
 
+**December 3, automatic shared campaign candidate 0.2.12.** On Steam build
+26218478 the development player entered the project code, loaded the reserved
+Black River slot and parked a stock CK1500 facing the garage doors. The client
+matched the controlled chassis to its game-authored autosave. After exit, a
+different enrollment retrieved the owner's offline checkpoint at revision 1 and
+its versioned descriptor from the independent Linux service. This run used no
+administrator-supplied vehicle record. The service verified the enrollment,
+vehicle ID, native identity, configuration, checkpoint pose and digest.
+
+In a receiving rehearsal on the same development PC, the installed Steam helper
+retrieved the offline record and reconstructed it from another genuine
+campaign's stock pickup. The parked positions were 19.90 m apart. Applying the
+same catalog twice produced identical map bytes and preserved the local driver.
+The final package opened the slot through retail Load Game. A read-only survey
+found one physical chassis for each saved identity. The local controller held
+the receiving pickup and the offline chassis was 0.59 m from Docker's checkpoint.
+The receiving rehearsal used its prelaunch catalog authorization and deliberately
+left its gameplay registration available for the separately licensed gaming PC.
+
+**Steam timing.** An early build rewrote the map after Steam had indexed the
+shorter file and started SnowRunner immediately. Retail regenerated the map with
+the tutorial pickup. The identical prepared bytes loaded both intended trucks
+when present before the next Steam start. In the final build, Setup prepares
+available parked trucks with the game closed. If a later Play changes the map,
+the helper completes the transaction and exits with a refresh notice. Pressing
+Play again opened both pickups in the retail regression. The exact file length
+read internally by SnowRunner was not measured.
+
+All 121 automated tests passed. The lab runs server revision `454ecca`; its
+original configuration volume, world volume and certificate were verified
+across deployment. Other running container IDs were unchanged. The gaming
+PC's observation, its own parking event and the return leg on the development
+PC remain open under SHARED-2. Returning-owner control and simultaneous driving
+retain separate acceptance gates.
+
 **December 3, SHARED-1 passed on retail Steam build 26218478 with client 0.2.11.**
 The receiving player's CK1500 and the offline owner's CK1500 came from separate
 licensed deployment trials on the development PC. Each saved native identity and

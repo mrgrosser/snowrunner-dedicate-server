@@ -5,7 +5,7 @@
 | Gate | Acceptance | Status |
 |---|---|---|
 | SHARED-1 | One retail client loads its own pickup and another owner's stationary pickup at their saved positions. The receiver retains control and reconnects without duplication. | Passed with two genuine CK1500 records in the prepared Black River campaign on 0.2.11. |
-| SHARED-2 | A second licensed player on another PC enters the world and sees the same parked vehicles. | Open. |
+| SHARED-2 | Two licensed PCs each park their own truck and see the other's parked truck on return. | Open. 0.2.12 automatically published one retail player's truck. A receiving rehearsal on the same PC loaded both physical trucks after a fresh Steam start. The separately licensed gaming PC and reciprocal return remain outstanding. |
 | SHARED-3 | The offline owner returns and takes control of their existing truck without duplicating either vehicle. | Open. |
 | SHARED-4 | Two connected players independently drive and see updates to both native vehicles. | Open. |
 | SHARED-5 | Both players leave, Docker restarts and the returning players recover the same shared world. | Open. The earlier single-owner restart is a separate result. |

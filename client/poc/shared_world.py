@@ -5,12 +5,13 @@ import json
 import time
 
 from association import valid_receipt
+from automatic_campaign import title_preparation
 from compare_truck_motion import candidates
 from manager import replace, request, settings
 from witness_pickup import campaign_scope, read_state
 
 
-def reconcile(snapshot, inventory, cfg, level, native_ids, active, projection=None):
+def reconcile(snapshot, inventory, cfg, level, native_ids, active, projection=None, automatic=None):
     for response in (snapshot, inventory):
         if (response["world"] != cfg["world"] or response["level"] != level or
                 response["full"] is not True or response["boot_id"] != snapshot["boot_id"]):
@@ -44,9 +45,10 @@ def reconcile(snapshot, inventory, cfg, level, native_ids, active, projection=No
                 role = "own_unlocated"
         else:
             role = "other_owner_online" if row["owner_id"] in online else "other_owner_offline"
-            if (projection and projection["vehicle_id"] == vehicle and projection["owner_id"] == row["owner_id"]
-                    and native_ids is not None and projection["identity"] in native_ids):
-                matched.add(projection["identity"])
+            evidence = (automatic or {}).get(vehicle, projection)
+            if (evidence and evidence["vehicle_id"] == vehicle and evidence["owner_id"] == row["owner_id"]
+                    and native_ids is not None and evidence["identity"] in native_ids):
+                matched.add(evidence["identity"])
                 representation = "projected_saved_descriptor"
         rows.append(dict(vehicle_id=vehicle, role=role, representation=representation))
     return dict(vehicles=rows, unmatched_saved_ck1500_count=(
@@ -68,6 +70,16 @@ def observe(home, permit_file, session, entry, pid):
                 cfg["world"], cfg["player"], slot, level, permit["sourceRegistrationSha256"]):
             projection = item
     path = remote / f"{slot-1}_sts_{level}.cfg"
+    automatic_entry = (home / "automatic-world.json").is_file()
+    automatic = {}
+    ledger = home / "automatic-map.json"
+    if ledger.is_file():
+        item = json.loads(ledger.read_bytes())
+        bound = item.get("scope", {})
+        if (bound.get("registration"), bound.get("server_cert"), bound.get("world"), bound.get("player"),
+                bound.get("level"), bound.get("slot")) == (permit["sourceRegistrationSha256"],
+                permit["serverCertificateSha256"], cfg["world"], cfg["player"], level, slot):
+            automatic = {r["vehicle_id"]: r for r in item["vehicles"]}
     last_digest = native_ids = None
     fresh_until = time.monotonic() + 60
     while time.monotonic() < fresh_until:
@@ -83,11 +95,17 @@ def observe(home, permit_file, session, entry, pid):
             return
         fresh_until = time.monotonic() + 60
         if state["level"] == level or state["level"].startswith("level_main_menu"):
+            check_title = automatic_entry and state["level"].startswith("level_main_menu")
             try:
                 snapshot = request(home, cfg, "persistent-world")
                 inventory = request(home, cfg, "vehicles")
+                if check_title:
+                    catalog = request(home, cfg, "campaign/catalog")
+                    if catalog["boot_id"] != snapshot["boot_id"]:
+                        raise ValueError("Server restarted during title entry")
+                    readiness = title_preparation(home, cfg, catalog)
                 current_permit = json.loads(permit_file.read_bytes())
-                if any(current_permit.get(k) != v for k, v in permit.items() if k != "campaignSha256"):
+                if any(current_permit.get(k) != v for k, v in permit.items() if k not in ("campaignSha256", "mapSha256")):
                     return
                 for name, key in (("disposable.json", "sourceRegistrationSha256"),
                                   ("host.pem", "serverCertificateSha256")):
@@ -107,11 +125,17 @@ def observe(home, permit_file, session, entry, pid):
                     continue
                 active = latest.get("vehicle") if (latest.get("live_vehicle_identity_verified") and
                     valid_receipt(latest, dict(cfg, observation_id=""), level, 0, now)) else None
-                view = reconcile(snapshot, inventory, cfg, level, native_ids, active, projection)
+                view = reconcile(snapshot, inventory, cfg, level, native_ids, active, projection, automatic)
                 report = dict(snapshot, reconciliation=view, entry_session=entry, game_pid=pid,
                               observed_level=latest["level"], captured_at_ms=now)
+                if check_title:
+                    report["campaign_preparation"] = readiness
+                    replace(home / "campaign-title.txt", f"{entry} {pid} {now} {slot} {readiness}".encode("ascii"))
                 replace(home / "persistent-map.json", json.dumps(report).encode())
             except (OSError, ValueError, KeyError) as error:
+                if check_title:
+                    stamp = time.time_ns() // 1_000_000
+                    replace(home / "campaign-title.txt", f"{entry} {pid} {stamp} {slot} unavailable".encode("ascii"))
                 replace(home / "shared-map-error.json", json.dumps(dict(entry_session=entry,
                         game_pid=pid, captured_at_ms=now, error=type(error).__name__)).encode())
         time.sleep(3)

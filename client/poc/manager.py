@@ -1,6 +1,7 @@
 """Install, configure and diagnose the SnowRunner Dedicated Server POC Windows client."""
 import argparse
 import configparser
+from contextlib import nullcontext
 import getpass
 import hashlib
 import hmac
@@ -14,7 +15,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.11"
+VERSION = "0.2.12"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -140,7 +141,7 @@ def uninstall(home):
         dest.unlink(missing_ok=True)
     manifest.unlink()
     for name in ("connection.ini", "host.pem", "connection.log", "previous.log", "steam-start.ini",
-                 "pickup-permit.json", "pickup-title.json", "pickup-witness.txt"):
+                 "pickup-permit.json", "pickup-title.json", "pickup-witness.txt", "automatic-world.json"):
         (home / name).unlink(missing_ok=True)
 
 
@@ -244,11 +245,13 @@ def request(home, data, endpoint, body=None, *, scoped=True):
     curl = Path(os.environ["SystemRoot"]) / "System32/curl.exe"
     url = f"https://{data['host']}:{data['https_port']}/{endpoint}"
     # No redirects, system proxy, credentials in argv, or certificate trust overrides.
+    config = "".join("header = " + json.dumps(line) + "\n" for line in headers.splitlines())
+    if body is not None:
+        config += "data-raw = " + json.dumps(body) + "\n"
     run = subprocess.run([str(curl), "--disable", "--silent", "--show-error", "--write-out", "\n%{http_code}",
         "--noproxy", "*", "--max-time", "8", "--max-filesize", "65536",
-        "--cacert", str(home / "host.pem"), "--header", "@-",
-        *(["--data-raw", body] if body is not None else []), url],
-        input=headers.encode("ascii"), capture_output=True)
+        "--cacert", str(home / "host.pem"), "--config", "-", url],
+        input=config.encode("ascii"), capture_output=True)
     if run.returncode:
         raise ValueError("HTTPS request failed: " + run.stderr.decode(errors="replace").strip())
     payload, _, code = run.stdout.rpartition(b"\n")
@@ -275,6 +278,17 @@ def enable_steam_start(home, cfg):
 def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+    if args.action == "prepare-steam":
+        from auto_lifecycle import prepare_and_launch
+        try:
+            result = prepare_and_launch(home, args.command)
+        except (ValueError, OSError, KeyError) as error:
+            notice = f"Shared campaign preparation stopped. {error}"
+            replace(home / "steam-preparation-error.txt", notice.encode())
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, notice, "SnowRunner shared campaign", 0x10)
+            raise
+        raise SystemExit(result)
     if args.action == "watch-pickup":
         from threading import Thread
         from shared_world import observe
@@ -333,6 +347,16 @@ def run(args):
             available = request(temporary, profile, "worlds", scoped=False)["worlds"]
             if not any(item.get("world") == profile["world"] for item in available):
                 raise ValueError("The enrolled world is absent from the authenticated server list.")
+            automatic = kit / "automatic-world.json"
+            code = None
+            if automatic.exists():
+                from auto_lifecycle import catalog
+                if (json.loads(automatic.read_bytes()) != {"world": profile["world"], "version": 1}
+                        or (kit / "campaign-entry.json").exists()):
+                    raise ValueError("This shared-world kit does not match the enrollment")
+                code = (getpass.getpass("Shared world invitation: ") if sys.stdin.isatty()
+                        else sys.stdin.readline()).strip()
+                catalog(temporary, profile, code)
             install(game, kit / "payload", home)
             if receipt.exists():
                 configure(home, enrollment, cert)
@@ -356,11 +380,14 @@ def run(args):
                         slot = int(input("Choose an empty slot 2–4 for your disposable Black River campaign: "))
                         if slot not in (2,3,4) or not vacant(remote, slot):
                             raise ValueError("The selected slot is occupied.")
-                        record = request(home, profile, "checkpoint")
+                        record = (next(item for item in available if item["world"] == profile["world"])
+                                  if code else request(home, profile, "checkpoint"))
                         if record["level"] != "level_us_01_01":
                             raise ValueError("Pickup persistence requires Black River.")
-                        stage_world(remote, json.dumps(record).encode(), slot)
-                        replace(registration, json.dumps(scoped_record(profile, home, remote, slot)).encode())
+                        from auto_lifecycle import exclude_game
+                        with exclude_game(game / "SnowRunner.exe") if code else nullcontext():
+                            stage_world(remote, json.dumps(record).encode(), slot)
+                            replace(registration, json.dumps(scoped_record(profile, home, remote, slot)).encode())
                     enroll(home,None,profile,{item["world"] for item in available})
                     print(f"Use Load Game, Black River slot {slot}, after joining by code.")
                 enable_steam_start(home,profile)
@@ -379,6 +406,9 @@ def run(args):
                     else sys.stdin.readline()).strip()
             prepare_entry(home, profile, code, invitation["source_sha256"], invitation["descriptor_sha256"])
             print("Offline pickup prepared in the designated campaign. Join through Steam normally.")
+        if automatic.exists():
+            from auto_lifecycle import enable
+            enable(home, profile, game / "SnowRunner.exe", code)
     elif args.action == "install":
         game_closed()
         install(verify_game(args.game_bin), kit / "payload", home)
@@ -430,6 +460,8 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
+    preflight = subs.add_parser("prepare-steam", help="Prepare the enrolled map before Steam starts the game")
+    preflight.add_argument("command", nargs=argparse.REMAINDER)
     for name in ("connect", "worlds"):
         action = subs.add_parser(name, help="Choose and join a world" if name == "connect" else "List accessible worlds")
         action.add_argument("--host", help="Connect to this address using your enrolled certificate")

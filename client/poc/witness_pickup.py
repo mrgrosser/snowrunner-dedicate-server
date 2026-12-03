@@ -71,14 +71,48 @@ def enroll(home, source, profile, accessible):
         raw = json.dumps(permit).encode()
     if permit["player"] != profile["player"] or permit["world"] not in accessible:
         raise ValueError("Pickup permit does not match the authenticated enrollment")
+    existing = home / "pickup-permit.json"
+    if existing.is_file() and (home / "automatic-world.json").is_file():
+        previous_raw = existing.read_bytes()
+        previous = json.loads(previous_raw)
+        if automatic(home, previous):
+            scope_keys = ("world", "player", "slot", "level", "sourceRegistrationSha256", "serverCertificateSha256")
+            if any(previous[k] != permit[k] for k in scope_keys):
+                raise ValueError("Automatic-world registration differs from the requested enrollment")
+            permit, raw = previous, previous_raw
     campaign_scope(home, permit)
-    replace(home / "pickup-permit.json", raw)
+    if not existing.is_file() or existing.read_bytes() != raw:
+        replace(existing, raw)
     print(f"Automatic pickup witness enabled for designated disposable slot {permit['slot']}.")
 
 
 def registration_is_unambiguous(identity, inventory, present, level):
     known = {row["identity"] for row in inventory if row["level"] == level}
     return identity in present and (identity in known or known.issubset(present))
+
+
+def automatic(home, permit):
+    if "mapSha256" not in permit or not (home / "automatic-world.json").is_file():
+        return False
+    from auto_lifecycle import enabled
+    return enabled(home, permit)
+
+
+def renew_permit(home, permit_file, permit, campaign, current, map_file, raw, *, witnessed):
+    if (permit != json.loads(permit_file.read_bytes()) or campaign.read_bytes() != current or
+            digest((home / "disposable.json").read_bytes()) != permit["sourceRegistrationSha256"] or
+            digest((home / "host.pem").read_bytes()) != permit["serverCertificateSha256"]):
+        raise ValueError("Campaign authorization changed during the save")
+    updated = dict(permit, campaignSha256=digest(current))
+    if automatic(home, permit):
+        if map_file.read_bytes() != raw:
+            raise ValueError("Map changed during the witnessed save")
+        if not witnessed and permit["mapSha256"] != digest(raw):
+            raise ValueError("Cannot renew authorization for an unattributed map change")
+        updated["mapSha256"] = digest(raw)
+    if updated != permit:
+        replace(permit_file, json.dumps(updated).encode())
+    return updated
 
 
 def witness(home, permit_file, seconds, entry=None, pid=None, session=None):
@@ -159,9 +193,8 @@ def witness(home, permit_file, seconds, entry=None, pid=None, session=None):
                 raise ValueError("Scope changed during verification")
             receipt = f'{state["entry_session"]} {state["game_pid"]} {state["binding"]} {when} {identity} {anchor}\n'
             replace(home / "pickup-witness.txt", receipt.encode("ascii"))
-            if entry and digest(current) != permit["campaignSha256"]:
-                # Only carry forward campaign bytes witnessed alongside this active binding.
-                replace(permit_file, json.dumps(dict(permit, campaignSha256=digest(current))).encode())
+            if entry:
+                renew_permit(home, permit_file, permit, campaign, current, map_file, raw, witnessed=True)
             print("Matched the active chassis to a unique saved CK1500 on two fresh readings.")
             return identity
         if not proof or proof[0]!=key or when-proof[1]>10000:
@@ -178,6 +211,13 @@ def entry_checkpoints(home, permit_file, session):
     if cfg["player"] != permit["player"]:
         raise ValueError("Enrollment changed")
     rows = request(home, cfg, "vehicles")["vehicles"]
+    if automatic(home, permit) and (home / "descriptor-publications.sqlite").is_file():
+        from descriptor_publication import Publication
+        for row in rows:
+            if row["level"] == permit["level"] and row["checkpoint"]:
+                publication = Publication(home, cfg, permit, row["vehicle_id"], row["identity"])
+                publication.recover(row["checkpoint_revision"],row["checkpoint"])
+                publication.flush(row["checkpoint_revision"],force=True)
     path = remote / f"{slot-1}_sts_{permit['level']}.cfg"
     if not path.is_file():
         return {}
@@ -222,6 +262,41 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
     restored = False
     deferred = None
     last_observation = None
+    last_map_heartbeat = None
+    checked_absence = None
+    publication = None
+
+    def send_checkpoint(raw, target, current):
+        nonlocal permit
+        if publication:
+            campaign_raw = campaign.read_bytes()
+            if saved_level(campaign_raw) != level:
+                raise ValueError("Disposable campaign changed before checkpoint")
+            permit = renew_permit(home,permit_file,permit,campaign,campaign_raw,map_file,raw,witnessed=True)
+            publication.stage_checkpoint(raw,target,current["revision"]+1)
+        result = api("vehicles/checkpoint", dict(expected_revision=current["revision"], target=target))
+        if not same_pose(target,result["checkpoint"]):
+            raise ValueError("Checkpoint readback differs")
+        if publication:
+            publication.recover(result["revision"],result["checkpoint"])
+        return result
+
+    def withdraw_if_absent(raw, stamp, now):
+        from black_river_projection import local_pickups
+        nonlocal permit
+        if (last_map_heartbeat is None or abs(stamp-last_map_heartbeat) > 10000 or
+                not 0 <= now-stamp <= 30000):
+            return
+        try:
+            _, present, stock = local_pickups(raw)
+        except ValueError:
+            return
+        current = campaign.read_bytes()
+        if identity not in present | stock and saved_level(current) == level:
+            permit = renew_permit(home,permit_file,permit,campaign,current,map_file,raw,witnessed=True)
+            publication.retire(checkpoint["revision"],current,slot)
+            publication.flush(checkpoint["revision"],force=True)
+
     while True:
         try:
             game_closed()
@@ -234,6 +309,16 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
         now = time.time_ns() // 1_000_000
         if state.get("game_pid") != pid or state.get("entry_session") != entry:
             return
+        if (state.get("authenticated") is True and state.get("world") == cfg["world"]
+                and state.get("player") == cfg["player"] and state.get("assigned_level") == level
+                and state.get("level") == level and 0 <= now - state["captured_at_ms"] <= 3000):
+            last_map_heartbeat = state["captured_at_ms"]
+            if publication and (not state.get("live_vehicle_identity_verified") or
+                                state.get("vehicle") != vehicle):
+                stamp = map_file.stat().st_mtime_ns // 1_000_000
+                if checked_absence != stamp:
+                    withdraw_if_absent(map_file.read_bytes(),stamp,now)
+                    checked_absence = stamp
         if not valid_receipt(state, dict(cfg, observation_id=""), level, 0, now):
             # During exit the engine releases the chassis as it writes the map.
             # Keep the last attributed sample only within the same world and vehicle.
@@ -257,8 +342,16 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
             checkpoint = api("vehicles/checkpoint")
             if checkpoint["checkpoint"] != matches[0]["checkpoint"]:
                 raise ValueError("Checkpoint changed during registration")
+            if automatic(home, permit):
+                from descriptor_publication import Publication
+                publication = Publication(home, cfg, permit, vehicle, identity)
         raw = map_file.read_bytes()
+        if publication:
+            publication.flush(checkpoint["revision"])
         if digest(raw) == last_map_hash or associated_identity(raw, state) != identity:
+            continue
+        save_ms = map_file.stat().st_mtime_ns // 1_000_000
+        if publication and abs(save_ms - state["captured_at_ms"]) > 10000:
             continue
         if (saved_level(campaign.read_bytes()) != level or
                 digest((home / "disposable.json").read_bytes()) != permit["sourceRegistrationSha256"] or
@@ -294,23 +387,26 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
                     break
             restored = True
         if not same_pose(target, saved):
-            checkpoint = api("vehicles/checkpoint", dict(expected_revision=checkpoint["revision"], target=target))
-            if not same_pose(target, checkpoint["checkpoint"]):
-                raise ValueError("Checkpoint readback differs")
+            checkpoint = send_checkpoint(raw,target,checkpoint)
         last_map_hash = digest(raw)
         replace(home / "registry-receipt.json", json_bytes(dict(entry_session=entry, vehicle_id=vehicle,
                 status="checkpoint_matched" if restored else "checkpoint_captured",
                 revision=checkpoint["revision"], position=target["position"], orientation=target["orientation"])))
         current = campaign.read_bytes()
         if saved_level(current) == level and permit == json.loads(permit_file.read_bytes()):
-            permit = dict(permit, campaignSha256=digest(current))
-            replace(permit_file, json_bytes(permit))
+            permit = renew_permit(home, permit_file, permit, campaign, current, map_file, raw, witnessed=True)
+            if publication:
+                publication.capture(raw,checkpoint)
+                publication.flush(checkpoint["revision"],force=True)
     if vehicle and permit == json.loads(permit_file.read_bytes()) and saved_level(campaign.read_bytes()) == level:
         current_map = map_file.read_bytes()
         try:
             local = saved_target(current_map, identity, level)
         except KeyError:
             # Recovery through storage can replace the map GUID. Preserve the owner's checkpoint.
+            if publication:
+                stamp = map_file.stat().st_mtime_ns // 1_000_000
+                withdraw_if_absent(current_map,stamp,time.time_ns() // 1_000_000)
             api("world-session/leave", {})
             return
         latest = api("vehicles/checkpoint")
@@ -321,14 +417,24 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
                 local["anchor"] == matches[0]["anchor"] and
                 associated_identity(current_map, last_observation) == identity and
                 not same_pose(local, latest["checkpoint"])):
-            latest = api("vehicles/checkpoint", dict(expected_revision=latest["revision"], target=local))
+            latest = send_checkpoint(current_map,local,latest)
+        restored_closed = False
         if deferred and same_pose(local, deferred) and latest == checkpoint:
             from world_connection import restore_closed_checkpoint
             campaign_scope(home, permit)
             restore_closed_checkpoint(home, map_file, current_map, local, latest["checkpoint"])
-            local = saved_target(map_file.read_bytes(), identity, level)
+            current_map = map_file.read_bytes()
+            local = saved_target(current_map, identity, level)
+            restored_closed = True
         if same_pose(local, latest["checkpoint"]):
-            replace(permit_file, json_bytes(dict(permit, campaignSha256=digest(campaign.read_bytes()))))
+            witnessed = bool(restored_closed or (last_observation and now - 30000 <= save_ms <= now and
+                abs(save_ms - last_observation["captured_at_ms"]) <= 10000 and
+                associated_identity(current_map, last_observation) == identity))
+            renew_permit(home, permit_file, permit, campaign, campaign.read_bytes(), map_file,
+                         current_map, witnessed=witnessed)
+            if publication:
+                publication.capture(current_map,latest)
+                publication.flush(latest["revision"],force=True)
             replace(home / "registry-receipt.json", json_bytes(dict(entry_session=entry, vehicle_id=vehicle,
                     status="checkpoint_matched" if restored else "checkpoint_captured",
                     revision=latest["revision"], position=local["position"], orientation=local["orientation"])))

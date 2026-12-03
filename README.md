@@ -4,6 +4,8 @@ A persistent Black River campaign for licensed SnowRunner players. The goal is f
 
 **Windows client 0.2.11 passed the first shared-world visibility test.** A licensed Steam client loaded its own CK1500 and an offline owner's parked CK1500 together in Black River. Both appeared again on a fresh launch. The experiment uses one prepared campaign and one offline truck. Two-player driving remains under development. The tagged 0.2.9 release is the baseline for single-owner parking and recovery. [Acceptance record](PROGRESS.md)
 
+**Development candidate 0.2.12 automates parked pickup publication and preparation.** A real autosave published the development player's stock CK1500. After disconnect a second enrollment retrieved it from Docker. In a receiving rehearsal on the same licensed PC, Steam loaded one physical truck for each of two distinct identities. A map update can require clicking Steam Play a second time. The two-PC return test, returning-owner handoff and live driving remain open. [Player instructions](client/poc/README.md#automatic-shared-black-river-campaign)
+
 ## What works today
 
 | Capability | Evidence |
@@ -12,11 +14,11 @@ A persistent Black River campaign for licensed SnowRunner players. The goal is f
 | Vehicle identity and ownership | The client matched the active chassis to a unique saved pickup. The server bound its persistent ID to the enrolled owner. After reconnect the owner still had exactly one registered vehicle. |
 | Parking and recovery | In the retail trial the CK1500 moved about 7.56 m. A repeat trial committed the final parking checkpoint at revision 4. After a zero-player container restart, the saved position, orientation and ID matched on return. |
 | Shared campaign entry | After an authorized one-time setup, SnowRunner's ordinary loader displayed two differently owned pickups parked 19.89 m apart. The receiving player retained control of their own. Reconnect produced one physical chassis per checkpoint. |
-| Regression coverage | All 90 tests passed for 0.2.11, including descriptor integrity, enrollment ownership, changed saves and repeat setup. The preserved 0.2.9 and 0.2.10 builds passed 75 and 80 tests respectively. |
+| Regression coverage | All 121 tests passed for 0.2.12, including interrupted publication, map replacement, Steam launch timing and lab volume selection. The 0.2.11 milestone passed 90 tests. |
 
 The 0.2.9 trial started with a deployed, player-controlled pickup on Steam build 26218478, using a disposable Black River campaign and the install-once Windows extension.
 
-In the 0.2.10 trial a licensed player deployed an owned CK1500 from garage storage, drove 17.94 m, parked and recovered it on reconnect. The 0.2.11 trial used that pickup's game-authored descriptor for the offline owner. Docker served the authorized descriptor to the receiving enrollment. Setup added it to the designated map with the game closed, preserving the receiving player's campaign profile and inventory. [Development results](PROGRESS.md) · [Shared campaign setup](client/poc/README.md#shared-campaign-experiment)
+In the 0.2.10 trial a licensed player deployed an owned CK1500 from garage storage, drove 17.94 m, parked and recovered it on reconnect. The 0.2.11 trial used that pickup's game-authored descriptor for the offline owner. Docker served the authorized descriptor to the receiving enrollment. Setup added it to the designated map with the game closed, preserving the receiving player's campaign profile and inventory. [Development results](PROGRESS.md) · [Earlier shared campaign setup](client/poc/README.md#earlier-0211-shared-campaign-experiment)
 
 ## Architecture
 

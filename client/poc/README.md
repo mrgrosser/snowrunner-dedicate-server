@@ -1,4 +1,34 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.11
+# SnowRunner Dedicated Server experimental Windows client 0.2.12
+
+### Automatic shared Black River campaign
+
+The private Player B ZIP contains an enrollment and its invitation. On the
+enrolled gaming PC, extract the entire ZIP, close SnowRunner and run
+**Setup.cmd**. Enter the code from **INVITATION.txt**, choose **Y** and select
+an empty slot 2–4 if prompted. Keep this slot number. In Steam, open
+**SnowRunner → Properties → General → Launch Options** and paste the exact
+line Setup prints. Preserve any existing launch option before replacing it.
+
+Use **Play** in Steam for each visit. If the parked truck list needs a map
+rewrite, the installed helper prepares it and displays **Your parked trucks are
+ready**. Click **OK**, wait for Steam to show **Play** again and click **Play**.
+Steam then indexes the complete updated map. At the SnowRunner title press
+**Ctrl+Shift+F9**, enter the code, choose **Join by code**, then use
+**Load Game** and choose the reserved slot.
+For this candidate, use an unmodified stock Chevrolet CK1500 on Black River.
+If the designated slot has no deployed pickup, take your own stock CK1500
+out of Truck Storage, leave the garage, wait for the autosave and quit normally.
+On the next Steam launch the helper can use that locally authored pickup as
+the template for parked vehicles. If the picker reports a changed snapshot,
+quit and launch again through Steam.
+
+Park near a recognizable landmark, wait for the save indicator to disappear,
+then quit normally. The installed witness associates the driver's saved pickup
+with its checkpoint and automatically publishes its supported configuration and
+pose. The next player receives the new parked record before their game starts.
+Keep the game closed while the other player performs their leg of the test.
+To return to your prior Steam launch setup, restore the previous Launch Options
+value before uninstalling the client.
 
 During a code-confirmed entry with a registered disposable Black River slot, the
 client reads the durable map while the player is still at the title and during
@@ -10,7 +40,7 @@ Extract the complete ZIP into a folder you control. Double-click **SnowRunnerCli
 
 With a private enrolled kit, close SnowRunner and run **Setup.cmd**. Choose **Y** for Steam launch. Setup reuses the enrollment's designated disposable Black River campaign or prompts for an empty slot 2–4. Keep the enrolled ZIP private.
 
-### Shared campaign experiment
+### Earlier 0.2.11 shared campaign experiment
 
 A privately enrolled shared-campaign kit includes `campaign-entry.json` with the
 assigned world and approved SHA-256 hashes of the receiving map and parked pickup

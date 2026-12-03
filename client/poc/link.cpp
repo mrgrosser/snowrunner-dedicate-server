@@ -58,6 +58,27 @@ struct Link {
     std::string verified_pid, verified_binding;
     ULONGLONG next_witness_check = 0;
     bool launch_pickup_witness = false;
+    bool code_entry = false;
+    std::wstring campaign_notice(const fs::path& dir) const {
+        if (!code_entry || assigned_level!="level_us_01_01") return {};
+        constexpr auto pending = L"Checking the shared campaign. Wait here before using Load Game.";
+        auto path=dir/"campaign-title.txt";
+        std::error_code error;
+        if (fs::file_size(path,error)>192 || error) return pending;
+        std::ifstream file(path);
+        std::string entry, result, extra;
+        DWORD pid=0;
+        long long stamp=0;
+        int slot=0;
+        if (!(file>>entry>>pid>>stamp>>slot>>result) || file>>extra || entry!=entry_session ||
+                pid!=GetCurrentProcessId() || stamp>utc_ms() || stamp<utc_ms()-15000 ||
+                slot<2 || slot>4) return pending;
+        const auto number=std::to_wstring(slot);
+        if (result=="ready") return L"Shared campaign ready. Use Load Game to open slot "+number+L".";
+        if (result=="deploy") return L"Load slot "+number+L", deploy your CK1500 and save. Relaunch through Steam to load parked trucks.";
+        if (result=="restart") return L"Parked trucks changed. Exit SnowRunner and relaunch through Steam before loading slot "+number+L".";
+        return L"Campaign check unavailable. Wait for a retry before loading your slot.";
+    }
     void check_pickup(const fs::path& dir, const std::string& level, const ChassisPose& pose) {
         if (!automatic || !title_session || !full_pose || level!="level_us_01_01" || assigned_level!=level) return;
         auto binding=std::to_string(pose.binding);
@@ -183,6 +204,7 @@ struct Link {
         if (!use_key(grant.udp_key)) return false;
         world=grant.world;
         launch_pickup_witness=by_code;
+        code_entry=by_code;
         title_session->world=world;
         SecureZeroMemory(title_session->session.data(),title_session->session.size());
         title_session->session=std::move(grant.session);
@@ -389,7 +411,7 @@ bool heartbeat(Link& link, const std::string& level) {
         link.assigned_level = target;
         link.world_revision = revision;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.11 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.2.12 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -504,7 +526,10 @@ DWORD WINAPI run(void*) {
                 return connection && connection->automatic && connection->title_session && accepted &&
                        sensor.level().starts_with("level_main_menu");
             };
-            picker.tick(title(),connection ? connection->world : "",[&] {
+            const bool at_title=title();
+            const bool automatic_campaign=at_title && fs::is_regular_file(dir/"automatic-world.json");
+            const auto notice=automatic_campaign ? connection->campaign_notice(dir) : std::wstring{};
+            picker.tick(at_title,connection ? connection->world : "",automatic_campaign,notice,[&] {
                 return title() ? connection->title_session->worlds() : std::vector<std::string>{};
             },[&](const std::string& name) {
                 return connection->title_session->levels.at(name);
