@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 
+import campaign_descriptors
 import entry_descriptor
 from checkpoint import validate_target
 from session_codes import SessionCodes
@@ -15,6 +16,7 @@ from world_snapshot import PROTOCOL_VERSIONS, player_id
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
           "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
           "/world-snapshot":"GET", "/persistent-world":"GET", "/vehicles":"GET", "/campaign-entry-map":"GET",
+          "/campaign/catalog":"GET POST", "/vehicles/descriptor":"POST", "/vehicles/descriptor/retire":"POST",
           "/world-session/switch":"POST", "/world-session/code":"POST"}
 
 
@@ -51,6 +53,7 @@ class WorldAPI:
             runtime.db.execute("""CREATE TABLE IF NOT EXISTS campaign_entry_bindings (
                 world TEXT NOT NULL, identity TEXT NOT NULL, vehicle TEXT NOT NULL,
                 PRIMARY KEY(world,identity)) WITHOUT ROWID""")
+            campaign_descriptors.schema(runtime.db)
             columns = {row[1] for row in runtime.db.execute("PRAGMA table_info(registered_vehicles)")}
             for column, definition in (
                 ("world_revision", "INTEGER NOT NULL DEFAULT 0"),
@@ -197,6 +200,8 @@ class WorldAPI:
                                         (r.enrollment(player),digest))
                 if inserted.rowcount != 1:
                     raise Conflict("request_retired")
+                if "code_digest" in startup:
+                    campaign_descriptors.remember_code(r, player, name, startup["code_digest"])
             binding.update(startup_request=startup, startup_receipt=receipt, startup_expires_at=time.time()+30)
         self.close(player)
         self.selected[player] = binding
@@ -247,7 +252,22 @@ class WorldAPI:
                     state = json.loads(raw)
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
                 return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS),
-                        "capabilities":["title_world_switch_v1", "project_session_codes_v1", "persistent_registry_v1"]}
+                        "capabilities":["title_world_switch_v1", "project_session_codes_v1", "persistent_registry_v1",
+                                        "automatic_parked_descriptors_v1"]}
+            if path == "/campaign/catalog" and method == "POST":
+                if (not isinstance(body,dict) or set(body) not in ({"world"}, {"world","code"})
+                        or not isinstance(body["world"],str) or not re.fullmatch("[a-z0-9_-]{1,32}",body["world"])
+                        or any(headers.get_all(k) for k in ("X-World","X-Session","X-Vehicle"))):
+                    raise ValueError("Invalid closed-game catalog request")
+                world = body["world"]
+                if "code" in body:
+                    issued_world,digest = self.codes.redeem(body["code"],player)
+                    if issued_world != world:
+                        raise PermissionError("Invitation world differs")
+                    with r.db:
+                        campaign_descriptors.remember_code(r, player, world, digest)
+                campaign_descriptors.check_permission(r, player, world)
+                return campaign_descriptors.catalog(self,player,key,world,Conflict)
             if path == "/world-session/code":
                 fields(body, {"code", "request_id"})
                 nonce = body["request_id"]
@@ -308,6 +328,20 @@ class WorldAPI:
             world = self.resolve(player, headers.get("X-Session",""))
             if headers.get_all("X-World") != [world]:
                 raise Conflict("Wrong world")
+            if path in ("/campaign/catalog","/vehicles/descriptor","/vehicles/descriptor/retire"):
+                grant = self.selected[player]
+                code_digest = grant.get("startup_request",{}).get("code_digest")
+                if grant["protocol_version"] != 2 or code_digest is None:
+                    raise PermissionError("Automatic sharing requires a project code")
+                campaign_descriptors.check_permission(r, player, world, code_digest)
+                if path == "/campaign/catalog":
+                    return campaign_descriptors.catalog(self,player,key,world,Conflict)
+                vehicles = headers.get_all("X-Vehicle") or []
+                if (len(vehicles) != 1 or not re.fullmatch(r"[a-f0-9]{32}",vehicles[0])
+                        or grant.get("vehicle") not in (None,vehicles[0])):
+                    raise Conflict("Different vehicle binding")
+                return campaign_descriptors.publish(self,world,player,key,vehicles[0],body,
+                    path=="/vehicles/descriptor/retire",Conflict)
             if path == "/campaign-entry-map":
                 grant = self.selected[player]
                 if grant["protocol_version"] != 2 or "code_digest" not in grant.get("startup_request", {}):
@@ -362,9 +396,14 @@ class WorldAPI:
             raise ValueError("Invalid native vehicle binding")
         if dispatch(r.db, {"op":"get","world":world})["state"]["active_map"] != level:
             raise Conflict("Vehicle belongs to another map")
+        automatic = (level == "level_us_01_01" and anchor == "1472"
+                     and "code_digest" in self.selected[player].get("startup_request",{}))
         with r.db:
             if not entry_descriptor.can_register(r, world, owner, identity):
                 raise Conflict("Projected vehicle belongs to another enrollment")
+            if automatic and r.db.execute("""SELECT 1 FROM registered_vehicles
+                    WHERE world=? AND identity=? AND owner<>? LIMIT 1""",(world,identity,owner)).fetchone():
+                raise Conflict("Native vehicle is already registered to another enrollment")
             vehicle = secrets.token_hex(16)
             inserted = r.db.execute("""INSERT INTO registered_vehicles
                 (vehicle,world,owner,player,identity,level,anchor,public_owner)
@@ -372,6 +411,12 @@ class WorldAPI:
                 (vehicle,world,owner,player,identity,level,anchor,player_id(player,r.keys[player])))
             if inserted.rowcount:
                 self.advance(world, vehicle, int(time.time()*1000))
+            if automatic:
+                # Protect first registration before its initial checkpoint/publication arrives.
+                r.db.execute("""INSERT INTO campaign_entry_bindings(world,identity,vehicle)
+                    SELECT world,identity,vehicle FROM registered_vehicles
+                    WHERE world=? AND owner=? AND identity=? AND level=? AND anchor=?
+                    ON CONFLICT(world,identity) DO NOTHING""",(world,owner,identity,level,anchor))
         vehicle, stored_level, stored_anchor = r.db.execute("""SELECT vehicle,level,anchor
             FROM registered_vehicles WHERE world=? AND owner=? AND identity=?""",
             (world,owner,identity)).fetchone()

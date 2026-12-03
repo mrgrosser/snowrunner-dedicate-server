@@ -100,6 +100,139 @@ class WorldAPITest(unittest.TestCase):
         with patch("session_codes.time.time", return_value=public["expires_at"]):
             self.request(route, request(public), status=404)
 
+    def automatic_fixture(self):
+        import campaign_descriptors as share
+        codes = self.runtime.world_api.codes
+        driver = codes.issue("second","private","driver",600)
+        reader = codes.issue("second","private","reader",600)
+        grant = self.request("/world-session/code",dict(code=driver["code"],request_id=secrets.token_hex(16)))
+        guid = "{00000000-0000-0000-0000-0000000000aB}"
+        native = dict(self.native,identity=share.guid_identity(guid),anchor="1472")
+        vehicle = self.request("/vehicles/register",native,session=grant)["vehicle"]
+        target = dict(self.target, **native)
+        self.request("/vehicles/checkpoint",dict(expected_revision=0,target=target),session=grant,vehicle=vehicle)
+        descriptor = dict(version=1,model="chevrolet_ck1500",guid=guid,seed_sha256=share.SEED_V1,
+                          config_sha256=share.CONFIG_V1,anchor=native["anchor"],position=target["position"],
+                          orientation=target["orientation"])
+        return dict(grant=grant,invite=driver,reader=reader,vehicle=vehicle,native=native,target=target,
+                    body=self.automatic_payload(descriptor))
+
+    @staticmethod
+    def automatic_payload(descriptor, revision=1):
+        encoded = json.dumps(descriptor,sort_keys=True,separators=(",",":")).encode("ascii")
+        return dict(checkpoint_revision=revision,descriptor=descriptor,
+                    descriptor_sha256=hashlib.sha256(encoded).hexdigest())
+
+    def test_automatic_catalog_permission_persists_without_occupying_game(self):
+        f = self.automatic_fixture()
+        route, caller = "/campaign/catalog", dict(player="reader")
+        self.request(route,dict(world="second"),status=403,**caller)
+        self.request(route,dict(world="second",code=f["invite"]["code"]),status=404,**caller)
+        self.request(route,dict(world="first",code=f["reader"]["code"]),status=403,**caller)
+        result = self.request(route,dict(world="second",code=f["reader"]["code"]),**caller)
+        self.assertEqual(result["vehicles"][0]["state"], "unknown")
+        self.assertIsNone(result["vehicles"][0]["identity"])
+        self.assertNotIn("reader",self.runtime.world_api.selected)
+        game = self.request("/world-session/code",dict(code=f["reader"]["code"],
+                            request_id=secrets.token_hex(16)),**caller)
+        self.request(route,dict(world="second"),**caller)
+        self.request(route,session=game,**caller)
+        self.assertEqual(self.runtime.world_api.selected["reader"]["session"],game["session"])
+        self.stop()
+        self.start()
+        self.assertEqual(self.request(route,dict(world="second"),**caller)["level"],self.level)
+        self.runtime.world_api.codes.revoke(f["reader"]["code_id"])
+        self.request(route,dict(world="second"),status=403,**caller)
+
+    def test_automatic_publication_idempotence_handoff_and_recovery(self):
+        f = self.automatic_fixture()
+        auth = dict(session=f["grant"], vehicle=f["vehicle"])
+        read = lambda: self.request("/campaign/catalog",dict(world="second",code=f["reader"]["code"]),player="reader")
+        ack = self.request("/vehicles/descriptor",f["body"],**auth)
+        first = read()
+        self.assertEqual(first["vehicles"][0]["state"],"online")
+        self.assertIsNone(first["vehicles"][0]["descriptor"])
+        self.assertEqual(self.request("/vehicles/descriptor",f["body"],**auth),ack)
+        self.assertEqual(read()["revision"],first["revision"])
+        self.request("/world-session/leave",{},session=f["grant"])
+        row, = read()["vehicles"]
+        self.assertEqual((row["vehicle_id"],row["owner_id"],row["state"],row["descriptor"]),
+                         (f["vehicle"],ack["owner_id"],"parked",f["body"]["descriptor"]))
+        self.stop()
+        self.start()
+        self.assertEqual(read()["vehicles"],[row])
+        game = self.request("/world-session/code",dict(code=f["reader"]["code"],
+                            request_id=secrets.token_hex(16)),player="reader")
+        self.request("/vehicles/register",f["native"],session=game,player="reader",status=409)
+        self.request("/vehicles/descriptor",f["body"],session=game,player="reader",vehicle=f["vehicle"],status=403)
+        back = self.request("/world-session/code",dict(code=f["invite"]["code"],request_id=secrets.token_hex(16)))
+        self.assertEqual(self.request("/vehicles/descriptor",f["body"],session=back,vehicle=f["vehicle"]),ack)
+        self.assertNotIn("vehicle",self.runtime.world_api.selected["driver"])
+        self.assertEqual(read()["vehicles"][0]["state"],"online")
+        self.assertEqual(self.request("/vehicles/register",f["native"],session=back)["vehicle"],f["vehicle"])
+
+    def test_automatic_invalid_payloads_and_stale_checkpoint_never_project(self):
+        f = self.automatic_fixture()
+        auth = dict(session=f["grant"], vehicle=f["vehicle"])
+        route = "/vehicles/descriptor"
+        for change in (dict(version=True),dict(anchor="1488"),dict(position=[2,3,4]),dict(guid="identity"),
+                       dict(seed_sha256="0"*64),dict(config_sha256="f"*64),dict(raw="opaque"),
+                       dict(orientation=[0]*9),dict(position=[float("nan"),0,0])):
+            candidate = dict(f["body"]["descriptor"],**change)
+            self.request(route,self.automatic_payload(candidate),status=400,**auth)
+        self.request(route,dict(f["body"],checkpoint_revision=2),status=409,**auth)
+        self.request(route,dict(f["body"],descriptor_sha256="0"*64),status=400,**auth)
+        self.request(route,f["body"],**auth)
+        update = dict(f["target"],position=[8,9,10])
+        self.request("/vehicles/checkpoint",dict(expected_revision=1,target=update),**auth)
+        self.request(route,f["body"],status=409,**auth)
+        read = lambda: self.request("/campaign/catalog",dict(world="second",code=f["reader"]["code"]),player="reader")
+        self.assertEqual((read()["vehicles"][0]["state"],read()["vehicles"][0]["descriptor"]),("stale",None))
+        newer = self.automatic_payload(dict(f["body"]["descriptor"],position=update["position"]),2)
+        self.request(route,newer,**auth)
+        self.request("/world-session/leave",{},session=f["grant"])
+        self.assertEqual(read()["vehicles"][0]["descriptor"],newer["descriptor"])
+
+    def test_automatic_first_claim_reserved_and_later_live_motion_stales_the_copy(self):
+        f = self.automatic_fixture()
+        legacy = self.request("/world-session",dict(world="second",protocol_versions=[2]),player="reader")
+        self.request("/vehicles/register",f["native"],session=legacy,player="reader",status=409)
+        auth = dict(session=f["grant"], vehicle=f["vehicle"])
+        pose = dict(position_mm=[1,2,3],basis_millionths=[1000000,0,0,0,1000000,0,0,0,1000000])
+        with self.runtime.db:
+            self.runtime.db.execute("UPDATE registered_vehicles SET pose=? WHERE vehicle=?",
+                                    (json.dumps(pose),f["vehicle"]))
+        self.request("/vehicles/descriptor",f["body"],**auth)
+        pose["position_mm"][0] += 2000
+        with self.runtime.db:
+            self.runtime.db.execute("UPDATE registered_vehicles SET pose=? WHERE vehicle=?",
+                                    (json.dumps(pose),f["vehicle"]))
+        self.request("/world-session/leave",{},session=f["grant"])
+        row, = self.request("/campaign/catalog",dict(world="second",code=f["reader"]["code"]),player="reader")["vehicles"]
+        self.assertEqual((row["state"],row["descriptor"],row["owner_online"]),("stale",None,False))
+
+    def test_automatic_retirement_and_reenrollment_do_not_reclaim_old_truck(self):
+        f = self.automatic_fixture()
+        auth = dict(session=f["grant"], vehicle=f["vehicle"])
+        self.request("/vehicles/descriptor",f["body"],**auth)
+        retirement = dict(guid=f["body"]["descriptor"]["guid"],reason="storage",
+                          descriptor_sha256=f["body"]["descriptor_sha256"],checkpoint_revision=1)
+        self.request("/vehicles/descriptor/retire",dict(retirement,descriptor_sha256="0"*64),status=409,**auth)
+        self.request("/vehicles/descriptor/retire",dict(retirement,guid="{BAD}"),status=400,**auth)
+        ack = self.request("/vehicles/descriptor/retire",retirement,**auth)
+        self.assertEqual(ack["state"],"stored")
+        self.assertEqual(self.request("/vehicles/descriptor/retire",retirement,**auth),ack)
+        self.request("/vehicles/descriptor",f["body"],status=409,**auth)
+        read = lambda: self.request("/campaign/catalog",dict(world="second",code=f["reader"]["code"]),player="reader")
+        self.assertEqual(read()["vehicles"][0]["state"],"stored")
+        self.runtime.revoke("driver")
+        self.keys["driver"] = bytes.fromhex(self.runtime.enroll("driver")["key"])
+        self.assertEqual(read()["vehicles"][0]["state"],"unknown")
+        self.request("/campaign/catalog",dict(world="second"),status=403)
+        grant = self.request("/world-session",dict(world="second",protocol_versions=[2]))
+        self.request("/vehicles/register",f["native"],session=grant,status=409)
+        self.request("/vehicles/descriptor",f["body"],session=grant,vehicle=f["vehicle"],status=403)
+
     def campaign_entry_fixture(self):
         guid = b"{00000000-0000-0000-0000-000000000001}\0"
         identity = hashlib.sha256(guid).hexdigest()[:16]
