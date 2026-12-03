@@ -1,25 +1,84 @@
-# SnowRunner persistent co-op research
+# SnowRunner Dedicated Server
 
-The primary integration target is now the Linux Docker server. It hosts authenticated sessions, live telemetry and persistent world checkpoints independently of Steam and the game. The Windows extension connects from a licensed game. Rendering another player's truck inside the live simulation remains under development. See [deployment and administration](docs/docker-server.md) and [acceptance status](PROGRESS.md).
+A persistent Black River campaign for licensed SnowRunner players. The goal is for players to join independently, drive their own trucks, leave them parked, and return to the same world even after everyone disconnects. A Linux service keeps the world available. Each Windows game runs its own simulation.
 
-The goal is a persistent campaign for up to four human players, with a separate multiplayer fleet and no writes to original single-player saves. The repository includes a standalone world storage process, a Steam lobby probe and a read-only save inspector. Live gameplay connectivity remains under development.
+**Current release: Windows client 0.2.9, single-player persistence proof of concept.** A real Steam client drove and parked a CK1500, quit, and recovered the same truck after Docker restarted with zero players. Shared driving and visible vehicles from other players are under development. [Acceptance record](PROGRESS.md)
 
-## Start here
+## What works today
 
-- Read research/FINDINGS.md for the save format, evidence, and open questions.
-- Run `python -m unittest discover -s tests -v` from the repository root.
-- Run `python tools/inspect_saves.py /path/to/copied/remote` against a separate copy of the Steam save files. The inspector prints JSON to stdout.
+| Capability | Evidence |
+|---|---|
+| Normal Steam launch and admission | The installed extension redeemed a server-issued code at the title screen. The licensed game loaded its designated Black River campaign through Load Game. |
+| Vehicle identity and ownership | The client matched the active chassis to a unique saved pickup. The server bound its persistent ID to the enrolled owner. After reconnect the owner still had exactly one registered vehicle. |
+| Parking and recovery | In the retail trial the CK1500 moved about 7.56 m. A repeat trial committed the final parking checkpoint at revision 4. After a zero-player container restart, the saved position, orientation and ID matched on return. |
+| Offline records in a shared map | A second authenticated protocol client received the offline owner's vehicle in its map snapshot. Physical visibility in a second retail client remains open. |
+| Regression coverage | The 0.2.9 baseline passed 75 automated tests and the packaged helper's identity and save-protection checks. |
 
-## Earlier retail comparison
+The retail trial started with a deployed, player-controlled pickup. Fresh deployment from garage inventory has its own acceptance test. The verified configuration uses Steam build 26218478, a disposable Black River campaign and the install-once Windows extension.
 
-Use dedicated test profiles on the host and guest. Start with North Port, Alaska, and use a guest-owned truck that is easy to distinguish from the host's fleet. Save and copy both profiles before joining, after the guest parks and while they remain connected, and after the guest leaves and the host saves again. Also capture after the host restarts if testing persistence across restarts. Record the truck model and whether it remains visible and drivable at each step. Compare the decompressed map files and check whether the host or guest saves the truck ID and position. Verify that the active profiles are separate from original campaigns before running the test.
+## Architecture
 
-An ordinary unattended client host occupies one slot, leaving three guest slots. Treat support for four humans on a non-player host as a separate research question.
+```mermaid
+flowchart LR
+    subgraph Windows["Licensed Windows client"]
+        G["SnowRunner engine<br/>Load maps, drive, render, simulate"]
+        X["Install-once extension<br/>Code picker and vehicle identification"]
+        C["Designated campaign slot"]
+        C -->|Load Game| G
+        G -->|Chassis observation and autosave| X
+    end
+    subgraph Linux["Independent Linux Docker host"]
+        S["World service<br/>Sessions, ownership and revisions"]
+        W[("World volume<br/>SQLite registry and checkpoints")]
+        K[("Config volume<br/>TLS identity and enrollments")]
+        S --- W
+        S --- K
+    end
+    X -->|Authenticated UDP pose and heartbeat| S
+    X <-->|Pinned HTTPS admission, snapshots and checkpoints| S
+```
 
-## Standalone server development
+The server arbitrates checkpoint revisions and retains vehicle records after a heartbeat lease ends. Clients load game assets, handle input, simulate terrain and suspension, and render the scene. A map snapshot describes the logical vehicles on that map. Rendering another owner's vehicle requires a corresponding entity in the receiving game's scene. [Architecture](ARCHITECTURE.md) · [World storage](docs/world-storage.md) · [Native client integration](docs/native-compatibility.md)
 
-See PROGRESS.md for the current handoff, ROADMAP.md for milestones and docs/environment.md for baseline validation.
+## Deploy on Linux
 
-## Persistent world process
+Install Git, Docker Engine and Docker Compose on a Linux host reachable by the players. Start from the tagged baseline on a new installation.
 
-Run `python server/world_store.py world.sqlite` for the local storage API. See [world storage](docs/world-storage.md) for the request format and restart acceptance tests.
+```sh
+git clone --branch milestone-retail-park-and-return-0.2.9 https://github.com/mrgrosser/snowrunner-dedicate-server.git
+cd snowrunner-dedicate-server
+git switch -c main
+umask 077
+cp .env.example .env
+```
+
+Edit `.env` before starting the server.
+
+| Setting | Purpose |
+|---|---|
+| `SR_PUBLIC_HOST`, `SR_GAME_BIND` | Set the hostname or address used for the player certificate and the private interface on which the game services listen. |
+| `SR_WORLD` | Initial world identifier. |
+| `SR_UDP_PORT`, `SR_HTTPS_PORT` | Player heartbeat and pose traffic defaults to UDP 37622. Player admission and checkpoints default to HTTPS 37623. |
+| `SR_ADMIN_BIND`, `SR_ADMIN_PORT` | The management dashboard defaults to loopback on port 8080. Use an SSH tunnel for remote administration. |
+| `SR_DATA_VOLUME`, `SR_CONFIG_VOLUME` | Keep both named volumes across restarts and image upgrades. Back up both to retain world state, enrollments and server identity. |
+
+```sh
+sh deployment/deploy.sh "$(git rev-parse HEAD)"
+```
+
+The script builds the specified revision, starts the service and checks TLS health. Use the private dashboard to enroll each PC separately, issue its world invitation and distribute the enrolled kit privately. The generic kit, public server certificate and per-player enrollment have separate distribution steps. [Deployment and administration guide](docs/docker-server.md) · [Client build and setup](client/poc/README.md)
+
+## Join, park and return
+
+1. With the game closed, extract the enrolled Windows kit and run **Setup.cmd** once. Enable Steam launch and designate an empty slot 2–4 when prompted. Setup can reuse an existing authorized disposable slot.
+2. Launch SnowRunner through Steam. Press **Ctrl+Shift+F9** at the title, enter the server-issued invitation and choose **Join by code**. The picker confirms the assigned world.
+3. Close the picker. Choose **Load Game** and the designated Black River slot. Drive the owned CK1500, park and exit normally. The client checks the truck identity and commits its supported saved transform.
+4. Use the same enrollment, world and slot on return. Docker retains the record throughout the absence.
+
+Project invitations use the extension's picker. Stock crossplay-code admission to an independent server remains a research objective. [Session codes](docs/project-session-codes.md)
+
+## Roadmap and contributions
+
+The next milestones are fresh garage deployment, realization of a stationary offline vehicle during world entry, and two licensed clients seeing the same parked vehicle. Live movement synchronization and shared gameplay progression follow. Fuel, damage, upgrades, add-ons and cargo require field-specific verification. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
+
+Run `python -m unittest discover -s tests -v` from the repository root. Use licensed test sessions, separate disposable campaigns and an isolated Compose project for native experiments. In contributions, identify the tested client build, commit, reproduction steps and evidence. Record snapshot receipt, map entry, vehicle ownership and visible game behavior independently. Keep private enrollments, codes, captures, saves, infrastructure details and proprietary binaries out of Git. [Development instructions](AGENTS.md) · [Environment checks](docs/environment.md) · [Research findings](research/FINDINGS.md)

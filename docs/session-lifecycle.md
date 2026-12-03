@@ -28,3 +28,7 @@ On reconnect, before redeployment, the guest reported the ZiKZ in Truck Storage.
 After manual redeployment the guest reported 100% fuel. Selecting ZiKZ 5368 in the host map list centered the truck beside the Black River garage and displayed 100% in its tooltip. The former shed location remained empty. Fuel was 98% in the guest screenshot before exit. The two readings bracket disconnect, storage, reconnect and garage deployment, so they cannot identify when the fuel changed.
 
 The reference host returned to the main menu with the guest deployed. Both clients displayed Session Complete. The guest screenshot confirms that this orderly exit ended the guest session. Crash or network-loss behavior remains untested.
+
+## Historical two-profile comparison
+
+Use dedicated licensed host and guest profiles with distinct vehicles. In a North Port reference session, inspect copied profiles before entry, after parking, after guest departure and after a host restart. Compare decompressed map identities, transforms and continued visibility or control. Keep the original saves and all raw captures private. Use the read-only inspector on a separate copy.
