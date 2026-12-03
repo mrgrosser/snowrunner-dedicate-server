@@ -209,6 +209,14 @@ def sync(working: Path, journal: Path, slot: int, action: str, world: str, excha
                          or not set(baseline["towers"]) <= set(current["towers"])):
             raise ValueError("Canonical history precedes this working copy; verify server recovery")
         pending = book["pending"]
+        if pending and "template" not in pending and action == "pull":
+            # An old outbox may have reached the service before the client
+            # upgraded. Preserve its evidence without issuing an unbound write.
+            legacy_id = _sha(json.dumps(pending, sort_keys=True).encode())
+            _retain(journal, raw)
+            _json(journal.parent / ("canonical-legacy-" + legacy_id + ".json"), book)
+            pending = book["pending"] = None
+            _json(journal, book)
         if pending is None:
             _authorize_play(action, source, current, book, journal)
             entries = _requests(action, source, current, baseline)

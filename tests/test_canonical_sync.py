@@ -265,6 +265,17 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(confirmed["template_sha256"], source["template_sha256"])
         self.assertEqual(self.sync("mount")["profile"], source["profile"])
 
+    def test_detached_pull_quarantines_older_unbound_outbox(self):
+        self.sync("seed")
+        book = json.loads(self.journal.read_bytes())
+        book["pending"] = dict(action="publish", before=bridge.inspect_source(self.work, 1)["source_sha256"],
+                               requests=[{"legacy": True}])
+        self.journal.write_text(json.dumps(book))
+        calls = len(self.calls)
+        self.sync("pull")
+        self.assertEqual(len(self.calls), calls)
+        self.assertEqual(json.loads(next(self.root.glob("canonical-legacy-*.json")).read_bytes()), book)
+
     def test_diverging_progress_and_vehicle_identity(self):
         self.sync("seed")
         self.sync("mount")
