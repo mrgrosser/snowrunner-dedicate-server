@@ -20,10 +20,15 @@ elif [ "${1:-}" = --codes ]; then
     project=snowrunner-code-lab
     export SR_UDP_PORT=40622 SR_HTTPS_PORT=40623 SR_ADMIN_PORT=8380
     export SR_DATA_VOLUME=snowrunner-code-lab-world SR_CONFIG_VOLUME=snowrunner-code-lab-config
+elif [ "${1:-}" = --persistence ]; then
+    shift
+    project=snowrunner-persistence-lab
+    export SR_WORLD=persistence_lab SR_UDP_PORT=41622 SR_HTTPS_PORT=41623 SR_ADMIN_PORT=8480
+    export SR_DATA_VOLUME=snowrunner-persistence-lab-world SR_CONFIG_VOLUME=snowrunner-persistence-lab-config
 fi
 # An operator may persist the VM's LAN address in the private deployment directory.
 # A separate config volume provisions a matching certificate on first LAN startup.
-if [ -f deployment/private/lab-ipv4 ]; then
+if [ "$project" != snowrunner-persistence-lab ] && [ -f deployment/private/lab-ipv4 ]; then
     IFS= read -r address < deployment/private/lab-ipv4
     python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.argv[1]); sys.exit(not (a.is_private and not (a.is_loopback or a.is_unspecified or a.is_link_local)))' "$address"
     export SR_GAME_BIND="$address" SR_PUBLIC_HOST="$address"
@@ -45,5 +50,5 @@ case "${1:-}" in
     install-client) lab exec -T server python -c "$(cat deployment/receive_client.py)" "${3:?supply trusted SHA256}" < "${2:?supply generic archive}" ;;
     restart) lab restart server && lab up --detach --wait --wait-timeout 120 --no-recreate server ;;
     stop) lab stop server ;;
-    *) echo "Usage: sh deployment/native-lab.sh up|check|restart|stop|install-client ARCHIVE SHA256" >&2; exit 2 ;;
+    *) echo "Usage: sh deployment/native-lab.sh [--candidate|--codes|--persistence] up|check|restart|stop|install-client ARCHIVE SHA256" >&2; exit 2 ;;
 esac

@@ -1,6 +1,13 @@
 # Resume here
 
-## Native replication experiment queue
+## Persistent world work
+
+1. Run the registry and checkpoint regression suite, then use the isolated Docker lab to check two enrollments, offline retention, a zero-player restart, owner inventory and map deltas. Keep production available.
+2. Wire the install-once client to read a full map registry after game-confirmed map load and reconcile owner records on reconnect. Protect stock-client entry as the preferred path and keep Docker-issued project codes working.
+3. Follow the [native session lifecycle](docs/native-compatibility.md#persistent-world-snapshot-consumption) to investigate a supported game-owned entity association. Measure Steam delivery, managed admission, loaded map, attributed state and visible realization independently.
+4. Run the real two-player and offline-vehicle acceptance tests after a supported client realization path exists. Add gameplay metadata and shared progression only as the client can substantiate it.
+
+## Historical native replication experiments
 
 **December 3 priority.** The map, roster and clock work is frozen. Use the [stage and symbol index](docs/native-lifecycle-index.md) for the outstanding vehicle work.
 

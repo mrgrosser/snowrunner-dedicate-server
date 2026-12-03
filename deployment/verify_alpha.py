@@ -21,7 +21,9 @@ def player_exchange(sock, key, player, level, offset, protocol, args):
     return exchange(sock, key, protocol, player, level, args, offset)
 
 
-def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restart=None, admin_host=None):
+def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restart=None, admin_host=None,
+           persistence=False):
+    snapshots = snapshots or persistence
     tls = ssl.create_default_context(cafile=str(ca))
     admin = {"Authorization": "Bearer " + token.read_text().strip(), "Content-Type": "application/json"}
 
@@ -93,6 +95,30 @@ def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restar
         require(saved["checkpoint"] == target and saved["revision"] == 1, "Checkpoint differs")
         require(saved == api("/vehicles/checkpoint", update), "Retry changed checkpoint")
         api("/vehicles/checkpoint", dict(update, target=dict(target, position=[3,2,1])), 409)
+        if persistence:
+            reader_api, reader_auth = peers[1][1], peers[1][3]
+            before = reader_api("/persistent-world")
+            vehicles = {entry["vehicle_id"]: entry for entry in before["vehicles"]}
+            require(vehicles[vehicle]["position"] == target["position"], "Checkpoint missing from shared registry")
+            other_vehicle = peers[1][5]
+            require(vehicles[other_vehicle]["position"] == [.125, .220, -.330], "Bound pose missing from registry")
+            require("checkpoint" not in vehicles[vehicle], "Shared registry exposed an owner checkpoint")
+            require({row["vehicle_id"] for row in reader_api("/vehicles")["vehicles"]} == {other_vehicle},
+                    "Owner inventory leaked another vehicle")
+            baseline = before["revision"]
+            later = dict(target, position=[4.0, 5.0, 6.0])
+            saved = api("/vehicles/checkpoint", dict(expected_revision=1, target=later))
+            api("/world-session/leave", {})
+            reader_auth.update({"X-After-Revision":str(baseline), "X-Registry-Map":level})
+            delta = reader_api("/persistent-world")
+            reader_auth["X-Registry-Map"] = "level_other"
+            reader_api("/persistent-world", expected=409)
+            del reader_auth["X-After-Revision"], reader_auth["X-Registry-Map"]
+            require(not delta["full"] and len(delta["vehicles"]) == 1 and
+                    delta["vehicles"][0]["vehicle_id"] == vehicle and delta["vehicles"][0]["position"] == later["position"],
+                    "Registry delta missed the latest offline vehicle record")
+            require(all(p["vehicle_id"] != vehicle for p in delta["online_owners"]), "Departed owner appears online")
+            reader_api("/world-session/leave", {})
         for header in ("X-Session", "X-World", "X-Vehicle"):
             del auth[header]
         if restart_timeout:
@@ -109,13 +135,28 @@ def verify(host, admin_port, ca, token, restart_timeout, snapshots=False, restar
                 time.sleep(1)
             else:
                 raise TimeoutError("No new server boot observed")
-        session = api("/world-session", {"world": world})
+        join = {"world": world, "protocol_versions": [2]} if persistence else {"world": world}
+        session = api("/world-session", join)
         auth.update({"X-Session": session["session"], "X-World": world})
+        if persistence:
+            after = api("/persistent-world")
+            require(after["revision"] == delta["revision"] and not after["online_owners"],
+                    "Zero-player restart changed registry revision or presence")
+            require(all(after[name] == before[name] for name in ("world", "level", "hour", "world_state_revision")),
+                    "Zero-player restart changed durable world settings")
+            entries = {entry["vehicle_id"]: entry for entry in after["vehicles"]}
+            require(entries[vehicle] == delta["vehicles"][0] and entries[other_vehicle] == vehicles[other_vehicle],
+                    "Registry vehicle records changed across restart")
+            owned = api("/vehicles")["vehicles"]
+            require(len(owned) == 1 and owned[0]["vehicle_id"] == vehicle and owned[0]["checkpoint"] == later,
+                    "Returning owner did not receive their latest checkpoint")
         require(api("/vehicles/register", binding)["vehicle"] == vehicle, "Identity changed on reconnect")
         auth["X-Vehicle"] = vehicle
         require(api("/vehicles/checkpoint") == saved, "Durable checkpoint changed")
         api("/world-session/leave", {})
     print("Two synthetic world joins, bidirectional UDP, guarded checkpoint and reconnect passed.")
+    if persistence:
+        print("Durable map snapshot, owner inventory, delta, offline retention and zero-player recovery passed.")
 
 
 if __name__ == "__main__":

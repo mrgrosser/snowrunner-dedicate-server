@@ -1,6 +1,20 @@
 # Development roadmap
 
-## Playable proof of concept
+## Persistent multiplayer acceptance
+
+| Gate | Acceptance |
+|---|---|
+| PERSIST-1 | Two distinct enrolled players register and update vehicles. Both ownership and pose survive their departure. |
+| PERSIST-2 | With all leases gone, restart the isolated Docker service and recover the same world settings, vehicle IDs and poses. |
+| PERSIST-3 | Reauthenticate, reconcile the client binding and recover the existing checkpoint. Reject stale or foreign updates and verify that the retail client restores the same native vehicle without duplicate deployment. Verify configuration only where client evidence supports it. |
+| PERSIST-4 | A new player gets the current map registry with vehicles from online and offline owners. Check the revision cursor, map isolation and enrollment ownership. |
+| PERSIST-5 | A licensed retail client applies the durable snapshot through a supported native gameplay or loading lifecycle. Verify a visible game-owned entity linked to the persistent record. |
+| PERSIST-6 | Two real SnowRunner clients independently join the persistent world, drive their own vehicles and visibly observe each other's vehicles. |
+| PERSIST-7 | A parks and leaves. B stays or joins later and sees A's vehicle. A returns and resumes control of the same vehicle without a second entity. |
+
+Use [current results](PROGRESS.md) for evidence. PERSIST-5 through PERSIST-7 require native game observations. Shared progression and physical interaction with offline vehicles follow basic multiplayer persistence.
+
+## Earlier playable proof of concept
 
 | Gate | Status |
 |---|---|

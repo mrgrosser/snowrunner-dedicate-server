@@ -245,6 +245,7 @@ class Runtime:
                 if binding.get("protocol_version") == 2:
                     binding.pop("vehicle", None)
                     binding.pop("vehicle_level", None)
+                    binding.pop("reported_model", None)
                 self.event("session_expired")
         self.blocked = {p: until for p, until in self.blocked.items() if until > now}
 
@@ -299,6 +300,7 @@ class Runtime:
                         and binding["vehicle_level"] != level):
                     binding.pop("vehicle")
                     binding.pop("vehicle_level")
+                    binding.pop("reported_model", None)
                     session["vehicle_id"] = None
                     self.snapshots.forget(player)
                 if level != session["level"]:
@@ -310,18 +312,26 @@ class Runtime:
                 model = fields[6].decode()
                 session.update(client_version=fields[5].decode(), vehicle_model=None if model == "unknown" else model,
                                steam_build=fields[7].decode() if len(fields) == 9 else None)
+                if binding.get("vehicle_level") == level:
+                    binding["reported_model"] = session["vehicle_model"]
             elif fields[5] == b"put" and fields[0] in (b"SRP1",b"SRP2"):
                 x, y, z, heading = map(int, fields[6:10])
                 session.update(position_mm=[x, y, z], heading_centideg=heading, last_telemetry=now)
                 if fields[0] == b"SRP2":
+                    basis = list(map(int, fields[11:20]))
                     self.snapshots.record(player, world, level, binding["vehicle"], int(fields[2]),
-                                          (x, y, z), heading, map(int, fields[11:20]))
+                                          (x, y, z), heading, basis)
                 else:
                     self.snapshots.forget(player)
             with self.db:
                 if fields[0] in (b"SRP1",b"SRP2") and fields[5] == b"put":
                     self.db.execute("INSERT OR REPLACE INTO vehicle_telemetry VALUES (?,?,?,?,?,?,?,?)",
                                     (world, self.private_owner(player,self.keys[player]), level, x, y, z, heading, now))
+                    if fields[0] == b"SRP2":
+                        stamp = int(now * 1000)
+                        self.world_api.record_pose(world, player, binding, session,
+                            dict(position_mm=[x, y, z], basis_millionths=basis,
+                                 received_at_ms=stamp, sample_time_ms=int(fields[2])), stamp)
                 self.db.execute("INSERT OR REPLACE INTO session_diagnostics VALUES (?,?,?,?)",
                                 (world, player, self.enrollment(player), json.dumps(session)))
             return reply

@@ -13,7 +13,8 @@ from world_snapshot import PROTOCOL_VERSIONS, player_id
 
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
           "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
-          "/world-snapshot":"GET", "/world-session/switch":"POST", "/world-session/code":"POST"}
+          "/world-snapshot":"GET", "/persistent-world":"GET", "/vehicles":"GET",
+          "/world-session/switch":"POST", "/world-session/code":"POST"}
 
 
 class Conflict(ValueError):
@@ -44,6 +45,99 @@ class WorldAPI:
             runtime.db.execute("""CREATE TABLE IF NOT EXISTS accepted_startup_requests (
                 enrollment TEXT NOT NULL, request_digest BLOB NOT NULL,
                 PRIMARY KEY(enrollment,request_digest)) WITHOUT ROWID""")
+            runtime.db.execute("""CREATE TABLE IF NOT EXISTS vehicle_registry_revisions
+                (world TEXT PRIMARY KEY, revision INTEGER NOT NULL)""")
+            columns = {row[1] for row in runtime.db.execute("PRAGMA table_info(registered_vehicles)")}
+            for column, definition in (
+                ("world_revision", "INTEGER NOT NULL DEFAULT 0"),
+                ("updated_at_ms", "INTEGER"), ("checkpoint_at_ms", "INTEGER"),
+                ("pose", "TEXT"), ("model", "TEXT"), ("public_owner", "TEXT"),
+            ):
+                if column not in columns:
+                    runtime.db.execute(f"ALTER TABLE registered_vehicles ADD COLUMN {column} {definition}")
+            runtime.db.execute("""CREATE INDEX IF NOT EXISTS registered_vehicle_map_revision
+                ON registered_vehicles(world,level,world_revision)""")
+            for vehicle, world, owner, name in runtime.db.execute(
+                "SELECT vehicle,world,owner,player FROM registered_vehicles WHERE world_revision=0 ORDER BY vehicle"
+            ).fetchall():
+                public_owner = (player_id(name, runtime.keys[name]) if runtime.enrollment(name) == owner
+                                else hashlib.sha256(("retired-vehicle-owner:" + owner).encode()).hexdigest()[:32])
+                runtime.db.execute("UPDATE registered_vehicles SET public_owner=? WHERE vehicle=?",
+                                   (public_owner, vehicle))
+                self.advance(world, vehicle)
+
+    def advance(self, world, vehicle, stamp=None):
+        """Assign a durable revision in the caller's SQLite transaction."""
+        r = self.runtime
+        r.db.execute("""INSERT INTO vehicle_registry_revisions VALUES (?,1)
+            ON CONFLICT(world) DO UPDATE SET revision=revision+1""", (world,))
+        r.db.execute("""UPDATE registered_vehicles SET
+            world_revision=(SELECT revision FROM vehicle_registry_revisions WHERE world=?),
+            updated_at_ms=COALESCE(?,updated_at_ms) WHERE vehicle=? AND world=?""",
+            (world, stamp, vehicle, world))
+
+    def record_pose(self, world, player, binding, session, pose, stamp):
+        """Persist only the full transform authenticated for the selected vehicle."""
+        r = self.runtime
+        model = binding.get("reported_model")
+        updated = r.db.execute("""UPDATE registered_vehicles SET pose=?, model=COALESCE(?,model)
+            WHERE world=? AND vehicle=? AND owner=? AND level=?
+            AND (pose IS NULL OR json_extract(pose,'$.sample_time_ms') < ?)""",
+            (json.dumps(pose), model, world, binding["vehicle"], r.enrollment(player), session["level"],
+             pose["sample_time_ms"]))
+        if updated.rowcount:
+            self.advance(world, binding["vehicle"], stamp)
+
+    def registry(self, world, headers, *, owner=None):
+        r = self.runtime
+        record = dispatch(r.db, {"op":"get", "world":world})
+        level = record["state"]["active_map"]
+        revision_row = r.db.execute(
+            "SELECT revision FROM vehicle_registry_revisions WHERE world=?", (world,)).fetchone()
+        revision = revision_row[0] if revision_row else 0
+        cursors = headers.get_all("X-After-Revision") or []
+        maps = headers.get_all("X-Registry-Map") or []
+        if cursors and (owner is not None or len(cursors) != 1 or not re.fullmatch(r"[0-9]{1,19}", cursors[0])
+                        or len(maps) != 1):
+            raise ValueError("A registry delta requires one revision and map")
+        if cursors and (maps[0] != level or int(cursors[0]) > revision):
+            raise Conflict("registry_snapshot_required")
+        after = int(cursors[0]) if cursors else 0
+        filter_column, filter_value = ("owner", owner) if owner is not None else ("level", level)
+        presence = [session for session in r.sessions.values() if session["managed"] and session["world"] == world]
+        vehicles = []
+        for row in r.db.execute(f"""SELECT vehicle,identity,level,anchor,revision,checkpoint,
+            world_revision,updated_at_ms,checkpoint_at_ms,pose,model,public_owner
+            FROM registered_vehicles WHERE world=? AND {filter_column}=? AND world_revision>?
+            ORDER BY world_revision""", (world, filter_value, after)):
+            (vehicle, identity, map_name, anchor, checkpoint_revision, checkpoint,
+             changed, updated, checkpoint_at, pose, model, public_owner) = row
+            saved = json.loads(checkpoint) if checkpoint else None
+            live = json.loads(pose) if pose else None
+            if live and (checkpoint_at is None or live["received_at_ms"] > checkpoint_at):
+                position = [value / 1000 for value in live["position_mm"]]
+                orientation = [value / 1_000_000 for value in live["basis_millionths"]]
+                source = "bound_client_pose"
+            elif saved:
+                position, orientation, source = saved["position"], saved["orientation"], "client_checkpoint"
+            else:
+                position = orientation = source = None
+            entry = dict(vehicle_id=vehicle, owner_id=public_owner, world=world, level=map_name,
+                         model=model, position=position, orientation=orientation, pose_source=source,
+                         fuel=None, damage=None, upgrades=None, addons=None, cargo=None, trailer_id=None,
+                         updated_at_ms=updated, world_revision=changed,
+                         deployment_status="last_known_on_map" if source else "unknown",
+                         field_sources={"model":"client_report"} if model else {})
+            if owner is not None:
+                entry.update(identity=identity, anchor=anchor, checkpoint=saved,
+                             checkpoint_revision=checkpoint_revision)
+            vehicles.append(entry)
+        # Presence is a complete replacement even in a durable delta.
+        online = [dict(owner_id=session["player_id"], vehicle_id=session["vehicle_id"], level=session["level"])
+                  for session in presence]
+        return dict(world=world, level=level, revision=revision, world_state_revision=record["revision"],
+                    hour=record["state"]["clock_hour"], full=not cursors, vehicles=vehicles,
+                    online_owners=online, boot_id=self.boot_id)
 
     def resolve(self, player, session):
         with self.runtime.lock:
@@ -149,7 +243,7 @@ class WorldAPI:
                     state = json.loads(raw)
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
                 return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS),
-                        "capabilities":["title_world_switch_v1", "project_session_codes_v1"]}
+                        "capabilities":["title_world_switch_v1", "project_session_codes_v1", "persistent_registry_v1"]}
             if path == "/world-session/code":
                 fields(body, {"code", "request_id"})
                 nonce = body["request_id"]
@@ -210,6 +304,10 @@ class WorldAPI:
             world = self.resolve(player, headers.get("X-Session",""))
             if headers.get_all("X-World") != [world]:
                 raise Conflict("Wrong world")
+            if path in ("/persistent-world", "/vehicles"):
+                if self.selected[player]["protocol_version"] != 2:
+                    raise Conflict("registry_requires_protocol_2")
+                return self.registry(world, headers, owner=r.enrollment(player) if path == "/vehicles" else None)
             if path == "/world-snapshot":
                 if self.selected[player]["protocol_version"] != 2:
                     raise Conflict("snapshot_requires_protocol_2")
@@ -229,6 +327,7 @@ class WorldAPI:
                 fields(body, [])
                 self.selected[player].pop("vehicle", None)
                 self.selected[player].pop("vehicle_level", None)
+                self.selected[player].pop("reported_model", None)
                 r.endpoint_for(world, True).live_poses.pop(player.encode(), None)
                 r.snapshots.forget(player)
                 if player in r.sessions:
@@ -254,15 +353,20 @@ class WorldAPI:
         if dispatch(r.db, {"op":"get","world":world})["state"]["active_map"] != level:
             raise Conflict("Vehicle belongs to another map")
         with r.db:
-            r.db.execute("""INSERT INTO registered_vehicles(vehicle,world,owner,player,identity,level,anchor)
-                VALUES(?,?,?,?,?,?,?) ON CONFLICT(world,owner,identity) DO NOTHING""",
-                (secrets.token_hex(16),world,owner,player,identity,level,anchor))
+            vehicle = secrets.token_hex(16)
+            inserted = r.db.execute("""INSERT INTO registered_vehicles
+                (vehicle,world,owner,player,identity,level,anchor,public_owner)
+                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(world,owner,identity) DO NOTHING""",
+                (vehicle,world,owner,player,identity,level,anchor,player_id(player,r.keys[player])))
+            if inserted.rowcount:
+                self.advance(world, vehicle, int(time.time()*1000))
         vehicle, stored_level, stored_anchor = r.db.execute("""SELECT vehicle,level,anchor
             FROM registered_vehicles WHERE world=? AND owner=? AND identity=?""",
             (world,owner,identity)).fetchone()
         if (level,anchor) != (stored_level,stored_anchor):
             raise Conflict("Native vehicle binding changed")
         if self.selected[player].get("vehicle") != vehicle:
+            self.selected[player].pop("reported_model", None)
             r.endpoint_for(world, True).live_poses.pop(player.encode(), None)
             r.snapshots.forget(player)
         self.selected[player].update(vehicle=vehicle, vehicle_level=level)
@@ -291,10 +395,13 @@ class WorldAPI:
                 raise Conflict("Stale checkpoint revision")
             if target != saved:
                 with r.db:
-                    updated = r.db.execute("""UPDATE registered_vehicles SET checkpoint=?,revision=revision+1
-                        WHERE vehicle=? AND revision=?""", (json.dumps(target, allow_nan=False), vehicle,expected))
+                    now = int(time.time()*1000)
+                    updated = r.db.execute("""UPDATE registered_vehicles
+                        SET checkpoint=?,revision=revision+1,checkpoint_at_ms=?
+                        WHERE vehicle=? AND revision=?""", (json.dumps(target, allow_nan=False), now, vehicle,expected))
                     if updated.rowcount != 1:
                         raise Conflict("Stale checkpoint revision")
+                    self.advance(world, vehicle, now)
                 revision += 1
                 saved = target
         return dict(world=world,vehicle=vehicle,revision=revision,checkpoint=saved)
