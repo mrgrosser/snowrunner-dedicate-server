@@ -40,7 +40,8 @@ TRUCK_MESSAGES = {
 
 
 class FreshLog:
-    def __init__(self, *, correlate_trucks=False):
+    def __init__(self, *, correlate_trucks=False, patterns=PATTERNS):
+        self.patterns = patterns
         self.started = False
         self.identity = None
         self.offset = 0
@@ -103,7 +104,7 @@ class FreshLog:
                                     alias = hashlib.blake2s(gid, key=self.truck_key, digest_size=12).hexdigest()
                                     self.truck_events.append({"event": kind, "log_truck_alias": alias})
                                 break
-                    for name, pattern in PATTERNS.items():
+                    for name, pattern in self.patterns.items():
                         if pattern.fullmatch(line):
                             events.append(name)
                             break

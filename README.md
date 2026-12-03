@@ -12,6 +12,8 @@ The SHARED-2 trial used clients 0.2.12 and 0.2.14. The development PC loaded the
 
 ## What works today
 
+The current multiplayer experiment asks whether a guest in stock private co-op can take control of a pickup that was already parked when the host loaded the map. The game has a permission-gated **Change Truck** path keyed by truck ID. Its applicability to a vehicle supplied by the independent server remains under test. [Stock handoff findings](docs/truck-handoff-control.md) · [Two-screen reference procedure](docs/live-multiplayer-lifecycle.md#stock-co-op-control-for-an-already-loaded-pickup)
+
 | Capability | Evidence |
 |---|---|
 | Campaign import | Four occupied retail slot copies retained their source hashes. Each enrollment recovered its own rank, money and owned-truck counts after SQLite was reopened. One copy carried a mod map. [Field comparison](docs/campaign-field-acceptance.md) |

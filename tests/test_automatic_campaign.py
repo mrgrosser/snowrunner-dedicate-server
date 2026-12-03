@@ -81,6 +81,25 @@ class AutomaticCampaignTest(unittest.TestCase):
         pin = json.loads((self.home/"pickup-permit.json").read_bytes())["mapSha256"]
         return ac.reconcile(self.home,self.cfg,catalog,pin,**kwargs)
 
+    def test_observer_identifies_preloaded_target_and_rejects_duplicate_physical_match(self):
+        from identify_handoff_baseline import identify
+        guest = parked_row()
+        self.apply(self.catalog(guest))
+        raw = self.path.read_bytes()
+        ledger = json.loads((self.home / "automatic-map.json").read_bytes())
+        rows = []
+        for alias, local_driver, ident in [(12, True, identity(100)), (2, False, guest["identity"])]:
+            saved = saved_target(raw, ident, BLACK_RIVER)
+            rows.append(dict(actor=alias, player=local_driver, kind="baseline",
+                             xyz=saved["position"], basis=saved["orientation"]))
+        capture = [dict(source="chassis", events=rows)]
+        self.assertEqual(identify(raw, ledger, capture), dict(local_actor=12, baseline_actor=2))
+        with self.assertRaisesRegex(ValueError, "prelaunch parking ledger"):
+            identify(raw, dict(ledger, mapSha256="0" * 64), capture)
+        rows.append(dict(rows[1], actor=3))
+        with self.assertRaisesRegex(ValueError, "uniquely identify"):
+            identify(raw, ledger, capture)
+
     def test_two_remote_pickups_update_retire_and_returning_owner(self):
         rows = [parked_row(),parked_row(300,435)]
         c = self.catalog(*rows)

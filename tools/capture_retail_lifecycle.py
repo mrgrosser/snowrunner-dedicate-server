@@ -14,6 +14,35 @@ from observe_backend_log import FreshLog, MAX_BYTES
 from survey_proving_trucks import survey
 
 
+PHASES = ("baseline", "join", "take", "drive", "turn", "park", "relinquish", "disconnect",
+          "rejoin", "retake", "return_drive", "return_turn", "return_park", "finish")
+
+
+class OperatorPhases:
+    """A fresh append-only list, written by the receiver operator at phase changes."""
+    def __init__(self, path):
+        self.path = path
+        self.seen = b""
+        self.last_read_ms = 0
+        self.path.touch(exist_ok=False)
+
+    def poll(self, start_ms):
+        with self.path.open("rb") as log:
+            data = log.read(4097)
+        if len(data) > 4096 or not data.startswith(self.seen):
+            raise ValueError("Operator phase list was replaced or exceeded 4 KiB")
+        complete = data[:data.rfind(b"\n")+1]
+        names = complete[len(self.seen):].decode("ascii").splitlines()
+        if any(n not in PHASES for n in names):
+            raise ValueError("Unknown operator phase")
+        earliest = self.last_read_ms
+        # A partially written marker could have started before this poll.
+        if complete == data:
+            self.last_read_ms = start_ms
+        self.seen = complete
+        return earliest, names
+
+
 class SurveyTimeline:
     def __init__(self):
         self.pid = None
@@ -60,10 +89,12 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--reader-dir", type=Path, required=True)
     cli.add_argument("--backend-log", type=Path, required=True)
+    cli.add_argument("--phase-file", type=Path, help="Create a new private file for receiver operator markers")
     cli.add_argument("--seconds", type=int, choices=range(1, 901), metavar="1..900", default=180)
     args = cli.parse_args()
     log = FreshLog(correlate_trucks=True)
     timeline = SurveyTimeline()
+    phases = OperatorPhases(args.phase_file) if args.phase_file else None
     start = time.monotonic()
 
     def elapsed():
@@ -75,9 +106,20 @@ def main():
     last_poll = 0
     last_log_status = None
     pending = None
+    surveys = 0
+    finish_requested = False
+    if phases:
+        emit(source="clock", utc_ms=time.time_ns() // 1_000_000)
     with ThreadPoolExecutor(max_workers=1) as worker:
         while True:
             poll_start = elapsed()
+            if phases:
+                earliest, names = phases.poll(poll_start)
+                for name in names:
+                    if finish_requested:
+                        raise ValueError("Unexpected phase after finish")
+                    finish_requested = name == "finish"
+                    emit(source="operator", window_start_ms=earliest, phase=name)
             categories = log.read(args.backend_log)
             status = (log.total, log.identity is not None)
             if categories or status != last_log_status:
@@ -95,10 +137,11 @@ def main():
                 except Exception as error:
                     emit(source="survey_error", window_start_ms=begin, reason=type(error).__name__)
                     return 1
-                emit(source="chassis", window_start_ms=begin, events=events)
+                surveys += 1
+                emit(source="chassis", window_start_ms=begin, frame=surveys, events=events)
                 pending = None
             if pending is None:
-                if elapsed() >= args.seconds * 1000:
+                if finish_requested or elapsed() >= args.seconds * 1000:
                     break
                 begin = elapsed()
                 pending = worker.submit(survey, args.reader_dir)

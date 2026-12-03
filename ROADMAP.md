@@ -2,6 +2,8 @@
 
 ## Shared campaign milestones
 
+Live multiplayer is the current priority. Stock co-op supplies a control for the parked-to-driven transition. The shipping selection path requests control by global ID and can release a temporary driving claim separately from recorded vehicle ownership. Independent Docker admission has yet to produce the corresponding native co-op context. [Control design](docs/live-multiplayer-lifecycle.md#stock-co-op-control-for-an-already-loaded-pickup)
+
 | Gate | Acceptance | Status |
 |---|---|---|
 | SHARED-1 | One retail client loads its own pickup and another owner's stationary pickup at their saved positions. The receiver retains control and reconnects without duplication. | Passed with two genuine CK1500 records in the prepared Black River campaign on 0.2.11. |

@@ -34,6 +34,30 @@ The report gives the number of surveys containing the same chassis, the number v
 
 ## Next retail acceptance
 
+### Stock co-op control for an already loaded pickup
+
+The development PC hosts a private **Start Co-op** session on the protected Black River slot 2 working copy. The host remains in the same CK1500 throughout. The target is the second, already parked CK1500 identified in the prelaunch parking ledger. Stock **Change Truck** has an approval path keyed by the selected truck's global ID, followed by a temporary driving claim. Whether a guest can obtain that claim for this campaign-loaded pickup is the question. The Docker identity in the prepared map supplies provenance. Native co-op supplies the session and controller for this reference. [Verified stock selection path](truck-handoff-control.md)
+
+1. The host operator verifies the game build, backup and working-copy ticket, enters a private game through stock co-op, and keeps the target and host vehicle visible. Start the receiver capture with a new private JSONL and a new phase file before the guest joins. Start the separate fresh-log readiness measurement at the same time. Use the official private game invitation for the licensed guest. [Readiness evidence and interpretation](session-readiness-control.md)
+2. Record the first complete host chassis survey. Match both native saved vehicle identities and orientations to that survey using the copied prelaunch map and matching ledger. If either match is ambiguous, retain the screen observations and record physical identity as unresolved. The tool outputs two capture-local aliases.
+3. Mark the guest joining, choosing **Change Truck** on the parked pickup and obtaining or being denied control. On success, hold still for two complete surveys, drive straight, then turn and stop near a distinct landmark. Hold each final pose for two complete surveys. The host stays parked. Record both screens and observe which player controls each truck.
+4. The guest switches away, disconnects, rejoins the same private session, then attempts to reclaim that pickup. Repeat a short, visible drive and turn on success. Record the truck count and control state after release, departure and return. If the game refuses selection, record the exact UI result and whether the truck remains visible. Do not force a state change.
+5. Compare fully observed windows. Preserve the original actor's lifetime and any replacement actor separately. A gap between complete surveys leaves continuity unresolved. A replacement can count toward a successful handoff only if independent evidence links it to the same logical truck and shows a single controllable representation. Close the private session, restore the slot, compare the account files and verify Steam Cloud after cleanup.
+
+Run these host-side commands in PowerShell 7, using local paths and private outputs.
+
+```powershell
+python tools/capture_retail_lifecycle.py --reader-dir $reader --backend-log $stockLog --seconds 900 --phase-file $marks > $capture
+# From a second terminal, mark transitions as they happen, e.g. the start of a turn.
+python tools/mark_retail_phase.py $marks turn
+python tools/identify_handoff_baseline.py --map $mapCopy --ledger $ledgerCopy --capture $capture
+Get-Content -LiteralPath $capture | python tools/summarize_retail_lifecycle.py --baseline-actor $targetAlias --phases
+```
+
+Record invitation delivery, stock co-op roster entry, loaded map, attributed vehicle/controller and corresponding visible movement independently. A silent backend log contributes no replication-readiness value. A stock control result informs the integration choice. SHARED-3 and SHARED-4 still require the independent Docker topology.
+
+### Independent-server milestones
+
 1. Before involving the second player, identify a supported owner-scoped integration for the selected topology. For Path A, first establish an independent game-managed admission and replication interface. Use licensed stock co-op as a separate reference when a particular lifecycle transition needs comparison. For Path B, first identify a supported way to adopt the authenticated peer's truck and apply its updates on the simulation thread.
 2. Start the receiving survey before the owner returns. Bind the existing parked truck to the canonical vehicle and owner with the same map revision. During the join, record which chassis survives or disappears, any replacement, and whether two representations coexist. Keep the local driver under local control. Ambiguous ownership or a survey gap leaves that portion unverified.
 3. With the two clients on the same loaded map, have each owner drive, turn and stop while the other observes. Record both screens, receiver-side chassis movement and the owner's association. Disconnect, reconnect and repeat the observation by canonical vehicle ID. Record invitation delivery, native entry, loaded map, attributed physical state and visible movement individually. SHARED-3 and SHARED-4 remain open.

@@ -1,0 +1,17 @@
+# Who can drive a parked co-op truck
+
+On Steam build 26218478, the stock **Change Truck** flow binds the selected truck to a completion callback. In multiplayer it requests permission using that truck's global ID. The result handler runs the callback only on approval, then clears it. The completion callback passes the selected truck to the session's truck manager to make it current. The local-game branch can complete selection directly. These relationships passed a read-only check of the installed release, profile and debug script bundles. [Handoff inspector](../tools/inspect_truck_handoff.py)
+
+| Stage | Verified in the shipped scripts |
+|---|---|
+| Enter a truck | The entity manager retains the supplied selection callback. The stock ownership request looks up an existing managed truck by global ID. A missing lookup can end the request before dispatch. [Existing ownership check](../tools/inspect_retained_ownership.py) |
+| Switch vehicles | The current-truck change handler has a path that releases the previously cached truck. It stores the incoming truck as current and calls the multiplayer client's claim operation for that truck. |
+| Record the driver | The truck entity's claim callback clears its shared flag and supplies the incoming peer and the entity's global ID to the manager. The master-side manager can store that peer in its ownership table under the truck ID. |
+| Relinquish control | The release callback sets the shared flag and supplies the same entity global ID to the manager's reset operation, which can remove that table entry. The checked claim and release callbacks contain no direct reassignment of the entity's global ID, owner peer ID or instance owner peer ID. |
+| Reclaim | Selecting the truck again uses the same permission path if the game still has an eligible entity for that global ID. Static inspection cannot establish its continued presence or the outcome of a later request. |
+
+The manager's temporary driving claim, the entity's recorded owner fields and the Docker enrollment's persistent vehicle ownership have distinct evidence. A claim or release alone cannot establish a sale, inventory transfer, unchanged physical chassis, visible movement or the return of control to a particular driver. The approved retail-host reference also has a separate session-entry requirement. The independent service still needs an eligible game-managed session and vehicle before this path can participate in a handoff. [Native compatibility](native-compatibility.md) · [Live multiplayer status](live-multiplayer-lifecycle.md)
+
+For a stock reference capture, have the host leave a known truck parked and the guest select it by ordinary game controls, drive an identifiable turn, then select a different truck. Have the host or returning guest select the original truck and drive a second route. Record the selected truck on each screen, the identity association, who controls it at each step and which motion the other player sees. A reference session with a retail host and acceptance with the independent server are separate trials. No retail input or running-process inspection was used for this static check.
+
+Run `python tools/inspect_truck_handoff.py <initial.pak>` against the licensed installation. Two generated regression fixtures check that the inspector rejects a reset using a different field and a callback that directly rewrites an identity. [Regression tests](../tests/test_truck_handoff.py)

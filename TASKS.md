@@ -1,5 +1,13 @@
 # Resume here
 
+## Live multiplayer priority
+
+1. In private licensed co-op, test whether a guest can borrow the **already loaded** second Black River pickup. Capture the host's unchanged local vehicle, the target before takeover, permission outcome, drive, turn, release and reclaim. Follow the [host and guest procedure](docs/live-multiplayer-lifecycle.md#stock-co-op-control-for-an-already-loaded-pickup).
+2. If the existing actor survives, identify the legitimate session service that supplied its native truck entity and driving claim. If retail replaces it, correlate the successor with the original logical truck and rule out duplicate control. If selection fails, compare that outcome with a game-authored host-owned parked pickup in the same native session. Keep the reason unknown if the UI or log supplies none.
+3. Exercise a verified integration on the independent server before inviting a second player for SHARED-4. Both screens must show the correct truck moving and turning. Follow with disconnect/rejoin and the SHARED-5 zero-player restart.
+4. Keep the 0.3.2 campaign protections and parking baseline under regression. Limit campaign expansion to records needed by these tests.
+5. Before promoting the Steam wrapper for general use, cover a signed-in account with no SnowRunner campaign. Verify that its first ordinary launch can create a save and that an interrupted managed lease still blocks launch until recovery.
+
 ## Persistent world work
 
 SHARED-1 passed on 0.2.11. A licensed development client saw both owners' parked trucks during ordinary Black River loading and again after reconnect. The experimental setup uses a privately approved offline descriptor and a receiving campaign with a verified local truck. [Current results](PROGRESS.md)
