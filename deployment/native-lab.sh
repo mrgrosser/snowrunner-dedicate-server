@@ -9,6 +9,7 @@ export SR_PUBLIC_HOST="${LAB_PUBLIC_HOST:-127.0.0.1}"
 export SR_GAME_BIND="${LAB_GAME_BIND:-127.0.0.1}" SR_ADMIN_BIND=127.0.0.1
 export SR_WORLD=native_lab SR_UDP_PORT=38622 SR_HTTPS_PORT=38623 SR_ADMIN_PORT=8180
 export SR_DATA_VOLUME=snowrunner-native-lab-world SR_CONFIG_VOLUME=snowrunner-native-lab-config
+. ./deployment/compose.sh
 project=snowrunner-native-lab
 if [ "${1:-}" = --candidate ]; then
     shift
@@ -25,16 +26,31 @@ elif [ "${1:-}" = --persistence ]; then
     project=snowrunner-persistence-lab
     export SR_WORLD=persistence_lab SR_UDP_PORT=41622 SR_HTTPS_PORT=41623 SR_ADMIN_PORT=8480
     export SR_DATA_VOLUME=snowrunner-persistence-lab-world SR_CONFIG_VOLUME=snowrunner-persistence-lab-config
-    # Older LAN labs were provisioned with a distinct enrollment volume.
-    # Keep the mounted authority when upgrading an existing Compose project.
-    volume_template='{{range .Mounts}}{{if eq .Destination "/srv/config"}}{{.Name}}{{end}}{{end}}'
-    if mounted=$(docker inspect --format "$volume_template" "$project-server-1" 2>/dev/null) ||
-       mounted=$(sudo -n docker inspect --format "$volume_template" "$project-server-1" 2>/dev/null); then
-        case "$mounted" in
-            snowrunner-persistence-lab-config|snowrunner-persistence-lab-config-lan) export SR_CONFIG_VOLUME="$mounted" ;;
-            *) echo "Unrecognized persistence lab configuration mount" >&2; exit 2 ;;
-        esac
-    fi
+    # A failed inspect can also mean daemon failure. Enumerate the actual
+    # Compose service first, including stopped containers, before choosing.
+    existing=$(docker_engine ps --all --quiet --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=server")
+    case "$existing" in
+        '') # Compose down may have left the enrollment volume behind.
+            volumes=$(docker_engine volume ls --quiet --filter "name=$project-config")
+            previous=
+            for name in $volumes; do
+                case "$name" in
+                    "$project-config"|"$project-config-lan")
+                        [ -z "$previous" ] || { echo "Ambiguous persistence lab configuration volumes" >&2; exit 2; }
+                        previous=$name ;;
+                esac
+            done
+            export SR_CONFIG_VOLUME="${previous:-$SR_CONFIG_VOLUME}" ;;
+        *[!a-fA-F0-9]*) echo "Ambiguous persistence lab server containers" >&2; exit 2 ;;
+        *)
+            format='{{range .Mounts}}{{if eq .Destination "/srv/data"}}{{.Type}}:{{.Name}}{{end}}{{end}}|{{range .Mounts}}{{if eq .Destination "/srv/config"}}{{.Type}}:{{.Name}}{{end}}{{end}}'
+            mounts=$(docker_engine inspect --format "$format" "$existing")
+            case "$mounts" in
+                "volume:$SR_DATA_VOLUME|volume:$project-config"|"volume:$SR_DATA_VOLUME|volume:$project-config-lan")
+                    export SR_CONFIG_VOLUME="${mounts#*|volume:}" ;;
+                *) echo "Unrecognized persistence lab mounts" >&2; exit 2 ;;
+            esac ;;
+    esac
 fi
 # An operator may persist the VM's LAN address in the private deployment directory.
 # A separate config volume provisions a matching certificate on first LAN startup.
@@ -44,7 +60,6 @@ if [ "$project" != snowrunner-persistence-lab ] && [ -f deployment/private/lab-i
     export SR_GAME_BIND="$address" SR_PUBLIC_HOST="$address"
     export SR_CONFIG_VOLUME="${project}-config-lan"
 fi
-. ./deployment/compose.sh
 # sudo may clear exported variables. Pass only the lab configuration to Compose.
 lab_env=$(mktemp)
 trap 'rm -f "$lab_env"' EXIT
