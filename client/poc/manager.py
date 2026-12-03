@@ -375,7 +375,8 @@ def run(args):
             invitation = json.loads(entry.read_bytes())
             if set(invitation) != {"world", "source_sha256", "descriptor_sha256"} or invitation["world"] != profile["world"]:
                 raise ValueError("Enrollment differs from the experimental campaign entry kit")
-            code = getpass.getpass("Shared campaign invitation: ").strip()
+            code = (getpass.getpass("Shared campaign invitation: ") if sys.stdin.isatty()
+                    else sys.stdin.readline()).strip()
             prepare_entry(home, profile, code, invitation["source_sha256"], invitation["descriptor_sha256"])
             print("Offline pickup prepared in the designated campaign. Join through Steam normally.")
     elif args.action == "install":

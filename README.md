@@ -2,7 +2,7 @@
 
 A persistent Black River campaign for licensed SnowRunner players. The goal is for players to join independently, drive their own trucks, leave them parked, and return to the same world even after everyone disconnects. A Linux service keeps the world available. Each Windows game runs its own simulation.
 
-**Current release: Windows client 0.2.9, single-player persistence proof of concept.** A real Steam client drove and parked a CK1500, quit, and recovered the same truck after Docker restarted with zero players. Shared driving and visible vehicles from other players are under development. [Acceptance record](PROGRESS.md)
+**Windows client 0.2.11 passed the first shared-world visibility test.** A licensed Steam client loaded its own CK1500 and an offline owner's parked CK1500 together in Black River. Both appeared again on a fresh launch. The experiment uses one prepared campaign and one offline truck. Two-player driving remains under development. The tagged 0.2.9 release is the baseline for single-owner parking and recovery. [Acceptance record](PROGRESS.md)
 
 ## What works today
 
@@ -11,12 +11,12 @@ A persistent Black River campaign for licensed SnowRunner players. The goal is f
 | Normal Steam launch and admission | The installed extension redeemed a server-issued code at the title screen. The licensed game loaded its designated Black River campaign through Load Game. |
 | Vehicle identity and ownership | The client matched the active chassis to a unique saved pickup. The server bound its persistent ID to the enrolled owner. After reconnect the owner still had exactly one registered vehicle. |
 | Parking and recovery | In the retail trial the CK1500 moved about 7.56 m. A repeat trial committed the final parking checkpoint at revision 4. After a zero-player container restart, the saved position, orientation and ID matched on return. |
-| Offline records in a shared map | A second authenticated protocol client received the offline owner's vehicle in its map snapshot. Physical visibility in a second retail client remains open. |
-| Regression coverage | The 0.2.9 baseline passed 75 automated tests and the packaged helper's identity and save-protection checks. |
+| Shared campaign entry | After an authorized one-time setup, SnowRunner's ordinary loader displayed two differently owned pickups parked 19.89 m apart. The receiving player retained control of their own. Reconnect produced one physical chassis per checkpoint. |
+| Regression coverage | All 90 tests passed for 0.2.11, including descriptor integrity, enrollment ownership, changed saves and repeat setup. The preserved 0.2.9 and 0.2.10 builds passed 75 and 80 tests respectively. |
 
 The 0.2.9 trial started with a deployed, player-controlled pickup on Steam build 26218478, using a disposable Black River campaign and the install-once Windows extension.
 
-**Development candidate 0.2.10.** A licensed player deployed an owned CK1500 from the garage into an empty test world, drove 17.94 m, parked and quit. On reconnect the same pickup appeared at the parking spot. Docker reported one vehicle and an independent survey found one player-controlled chassis there. In a separate two-owner trial the client received the offline truck record during world entry. Physical visibility for that truck remains open. The candidate passed 80 regression tests. [Development results](PROGRESS.md)
+In the 0.2.10 trial a licensed player deployed an owned CK1500 from garage storage, drove 17.94 m, parked and recovered it on reconnect. The 0.2.11 trial used that pickup's game-authored descriptor for the offline owner. Docker served the authorized descriptor to the receiving enrollment. Setup added it to the designated map with the game closed, preserving the receiving player's campaign profile and inventory. [Development results](PROGRESS.md) · [Shared campaign setup](client/poc/README.md#shared-campaign-experiment)
 
 ## Architecture
 
@@ -38,6 +38,8 @@ flowchart LR
     end
     X -->|Authenticated UDP pose and heartbeat| S
     X <-->|Pinned HTTPS admission, snapshots and checkpoints| S
+    S -->|Approved parked truck descriptor| X
+    X -->|Prepare reserved map while game is closed| C
 ```
 
 The server arbitrates checkpoint revisions and retains vehicle records after a heartbeat lease ends. Clients load game assets, handle input, simulate terrain and suspension, and render the scene. A map snapshot describes the logical vehicles on that map. Rendering another owner's vehicle requires a corresponding entity in the receiving game's scene. [Architecture](ARCHITECTURE.md) · [World storage](docs/world-storage.md) · [Native client integration](docs/native-compatibility.md)
@@ -81,6 +83,6 @@ Project invitations use the extension's picker. Stock crossplay-code admission t
 
 ## Roadmap and contributions
 
-The next milestone is loading a stationary offline owner's truck during world entry. After that, two licensed clients must see the same parked vehicle and the returning owner must regain control. Storing an already registered truck and deploying it again can change its native ID. The candidate pauses registration when that change makes ownership ambiguous. Live movement synchronization, shared gameplay progression, fuel, damage, upgrades, add-ons and cargo require further verification. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
+The next milestone is a second licensed player seeing the same parked trucks on another PC. Returning-owner handoff, simultaneous driving and shared-world restart follow. The current experiment needs an operator-approved descriptor and an exact receiving map from the tested campaign family. Wider map support, automatic publication of new descriptors, and identity across garage storage and redeployment remain open. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
 
 Run `python -m unittest discover -s tests -v` from the repository root. Use licensed test sessions, separate disposable campaigns and an isolated Compose project for native experiments. In contributions, identify the tested client build, commit, reproduction steps and evidence. Record snapshot receipt, map entry, vehicle ownership and visible game behavior independently. Keep private enrollments, codes, captures, saves, infrastructure details and proprietary binaries out of Git. [Development instructions](AGENTS.md) · [Environment checks](docs/environment.md) · [Research findings](research/FINDINGS.md)

@@ -2,10 +2,10 @@
 
 ## Persistent world work
 
-The licensed player return and offline snapshot checks passed with client 0.2.9. Candidate 0.2.10 also passed the fresh garage deployment, drive, park and return test. The next game-side check is a stationary offline vehicle physically represented on the development client. See [current results](PROGRESS.md) for the separate two-owner snapshot trial.
+SHARED-1 passed on 0.2.11. A licensed development client saw both owners' parked trucks during ordinary Black River loading and again after reconnect. The experimental setup uses a privately approved offline descriptor and a receiving campaign with a verified local truck. [Current results](PROGRESS.md)
 
-1. Follow the [native session lifecycle](docs/native-compatibility.md#persistent-world-snapshot-consumption) to identify a game-side loading path for one offline owner's persistent ID on the assigned map. Measure managed admission, loaded map, attributed state and visible realization independently.
-2. Verify both physical trucks on the development client, continued local driver control and exactly one entity per record. Then run the two-PC park, leave, observe and reclaim test.
+1. Provision a second authorized receiving campaign with its own tracked driver truck. Verify both views on two licensed PCs using SHARED-2, with one operator per desktop.
+2. Reconcile the offline owner's return under SHARED-3 before testing simultaneous driving. Keep the physical actor count, controller ownership and server vehicle ID observable on each PC.
 3. For a previously registered pickup returned to storage, identify a game-authored link across redeployment before accepting its replacement native ID. The current client preserves the existing checkpoint when that link is ambiguous.
 
 ## Historical native replication experiments

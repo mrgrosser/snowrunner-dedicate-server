@@ -25,6 +25,16 @@ elif [ "${1:-}" = --persistence ]; then
     project=snowrunner-persistence-lab
     export SR_WORLD=persistence_lab SR_UDP_PORT=41622 SR_HTTPS_PORT=41623 SR_ADMIN_PORT=8480
     export SR_DATA_VOLUME=snowrunner-persistence-lab-world SR_CONFIG_VOLUME=snowrunner-persistence-lab-config
+    # Older LAN labs were provisioned with a distinct enrollment volume.
+    # Keep the mounted authority when upgrading an existing Compose project.
+    volume_template='{{range .Mounts}}{{if eq .Destination "/srv/config"}}{{.Name}}{{end}}{{end}}'
+    if mounted=$(docker inspect --format "$volume_template" "$project-server-1" 2>/dev/null) ||
+       mounted=$(sudo -n docker inspect --format "$volume_template" "$project-server-1" 2>/dev/null); then
+        case "$mounted" in
+            snowrunner-persistence-lab-config|snowrunner-persistence-lab-config-lan) export SR_CONFIG_VOLUME="$mounted" ;;
+            *) echo "Unrecognized persistence lab configuration mount" >&2; exit 2 ;;
+        esac
+    fi
 fi
 # An operator may persist the VM's LAN address in the private deployment directory.
 # A separate config volume provisions a matching certificate on first LAN startup.

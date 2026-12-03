@@ -4,6 +4,24 @@ The [native crossplay boundary](native-crossplay-boundary.md) traces stock code 
 
 ## Persistent world snapshot consumption
 
+### Retail parked truck loading
+
+On build 26218478 the 0.2.11 experiment preserved a game-authored parked CK1500
+from one disposable campaign and added it to the matching receiving map before
+launch. The client kept the receiver's original selection index. The stock
+campaign loader created both physical pickups during ordinary entry. Returning
+to the same slot created one chassis per persistent record again. [Retail results](../PROGRESS.md)
+
+**Static inspection.** In the release, profile and debug script variants,
+`TrucksManager.HandleLevelLoaded` enumerates loaded trucks, then separately gets
+the current truck. The level-transition code also has an engine-managed round
+trip from a live truck through a memory buffer to a truck. Ordinary campaign
+entry calls the save loader with game-mode and backup arguments. Ghidra found
+separate deserialization diagnostics for descriptors, physics, wheels, decals
+and attachments. These checks establish neither binary interchangeability
+between a transition buffer and a map record nor an API for submitting a Docker
+record directly to the running engine. The tested adapter uses the map format.
+
 The 0.2.9 installed client now reads the enrollment inventory at title admission and consumes the assigned map snapshot after witnessing its own truck. In the licensed return trial, SnowRunner's ordinary loader reconstructed the local campaign's parked CK1500. The extension matched its saved anchor and the live chassis to the server's record. A second enrollment received the offline descriptor. To extend this to other players, a native multiplayer or supported loading interface must associate a remote persistent ID with a game-owned entity that the receiving campaign can display. The observed local save loader covers a truck already present in that campaign.
 
 Saber documents retail co-op as peer-to-peer, with one player's game hosting and storing the session. The published retail connection flow provides no independent admission or entity-registration interface for the Docker registry. [Saber SnowRunner connection guide](https://support.saber.games/hc/en/snowrunner/articles/snow-runner-connection-issues-8)
@@ -16,12 +34,12 @@ The Docker world owns durable vehicle identity, ownership and last accepted stat
 | Map readiness | A licensed extension run loaded an existing Black River campaign through SnowRunner's own Load Game menu and the server independently recorded the map. | Confirm the actual gameplay map on the same authenticated connection before reconciling vehicles. A title assignment or loading screen is too early. |
 | Identity | A licensed extension run matched two live chassis observations to a single saved pickup and reported a persistent registered ID. The saved-slot restoration control recovered a registered vehicle after server restart. | Match the persistent world, owner, vehicle and local identity before applying restoration data. An ambiguous local match pauses realization. |
 | Snapshot receipt | In the 0.2.10 development trial a licensed client read an offline enrollment's durable vehicle record at the title. After loading Black River it distinguished its own active chassis from the unresolved offline record. The live peer reader separately uses signed SRP1/SRP2 queries. | Attribute each remote record to the corresponding game-owned chassis during world entry. The public registry carries the logical vehicle ID and owner. Native save identity is private to the owner. |
-| Game realization | Shipped script inspection ties the native remote truck factory to a typed entity and the session's replication manager. The installed extension exposes sensor and frame callbacks. The checked interfaces supply no supported handoff from a persistent record to a live native entity. | Establish a documented or otherwise authorized game-side path that loads or binds the vehicle in the correct map, preserves its persistent identity for the adapter, and allows the game to simulate it. Test with field-attributed evidence from the retail client. |
+| Game realization | In the 0.2.11 retail trial the ordinary campaign loader created the approved offline CK1500 alongside the receiving driver's truck. The separate native multiplayer factory requires a typed entity and a replication manager. | Extend the verified campaign preparation to another licensed PC. Direct creation through a live replication session remains open. |
 | Departure and reclaim | In a licensed private co-op reference the departing guest's ZiKZ disappeared from the host map and vehicle list. Static inspection identifies owner-scoped teardown. | Keep persistent ownership separate from the session's native representation. Prove a supported native retention or re-realization path, then reconcile the returning owner with the same persistent record and one visible vehicle. |
 
 For the install-once path, fetch the initial map registry after managed admission and confirmed game map readiness. Scope cached records to the world and map. Track durable revisions independently of the boot-scoped live stream. Apply incremental state only against a known baseline and fetch a replacement when the server cannot supply a continuous history. After reconnection recover a fresh baseline before resuming ownership. An offline record carries the last validated state and its age. A missing or unverified field should stay unknown in the client. The existing v2 peer view can continue to expire current poses independently.
 
-Start the next native investigation with an ordinary, licensed private reference join and departure. Record Steam delivery, managed admission where applicable, actual map, native entity identity and visible vehicle behavior separately. Correlate load and unload of the same guest vehicle with the [retail lifecycle index](native-lifecycle-index.md). The reference host is a control. Keep independent tests in the separate Compose lab and use one operator per retail desktop. A supported native entry or game-loading callback with a scoped vehicle identity is the prerequisite for the subsequent two-client observation. An authenticated snapshot receipt can pass transport acceptance while game realization remains open.
+For native multiplayer investigation, use a licensed private reference join and departure. Record Steam delivery, managed admission, actual map, native entity identity and visible vehicle behavior separately. For the campaign path, repeat the SHARED-1 observation on a second enrolled PC. Keep independent tests in the separate Compose lab and use one operator per retail desktop. [Retail lifecycle index](native-lifecycle-index.md)
 
 ## Native session startup and world selection trials
 
