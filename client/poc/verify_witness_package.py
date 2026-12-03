@@ -99,7 +99,7 @@ def verify(archive_path, launcher):
         # Windows keeps a frozen process image open briefly after its receipt is flushed.
         for attempt in range(20):
             try:
-                helper.rename(game / "released-helper.exe")
+                helper.unlink()
                 break
             except PermissionError:
                 time.sleep(.15)

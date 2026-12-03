@@ -4,6 +4,8 @@ The [native crossplay boundary](native-crossplay-boundary.md) traces stock code 
 
 ## Persistent world snapshot consumption
 
+The 0.2.9 installed client now reads the enrollment inventory at title admission and consumes the assigned map snapshot after witnessing its own truck. In the licensed return trial, SnowRunner's ordinary loader reconstructed the local campaign's parked CK1500. The extension matched its saved anchor and the live chassis to the server's record. A second enrollment received the offline descriptor. To extend this to other players, a native multiplayer or supported loading interface must associate a remote persistent ID with a game-owned entity that the receiving campaign can display. The observed local save loader covers a truck already present in that campaign.
+
 Saber documents retail co-op as peer-to-peer, with one player's game hosting and storing the session. The published retail connection flow provides no independent admission or entity-registration interface for the Docker registry. [Saber SnowRunner connection guide](https://support.saber.games/hc/en/snowrunner/articles/snow-runner-connection-issues-8)
 
 The Docker world owns durable vehicle identity, ownership and last accepted state. The retail client owns the loaded map, the local vehicle and the physical representation it sees. Keep the project session, the loaded game scene and the native multiplayer session separately observable.

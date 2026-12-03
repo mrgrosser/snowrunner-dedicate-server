@@ -2,6 +2,8 @@
 
 ## Persistent world work
 
+The licensed player return and offline snapshot checks passed with client 0.2.9. The next game-side check is a second licensed client's association of a received offline record with a visible native vehicle. Track fresh garage deployment separately from the witnessed already-deployed pickup. See PROGRESS.md for the observed release cycle.
+
 1. Run the registry and checkpoint regression suite, then use the isolated Docker lab to check two enrollments, offline retention, a zero-player restart, owner inventory and map deltas. Keep production available.
 2. Wire the install-once client to read a full map registry after game-confirmed map load and reconcile owner records on reconnect. Protect stock-client entry as the preferred path and keep Docker-issued project codes working.
 3. Follow the [native session lifecycle](docs/native-compatibility.md#persistent-world-snapshot-consumption) to investigate a supported game-owned entity association. Measure Steam delivery, managed admission, loaded map, attributed state and visible realization independently.

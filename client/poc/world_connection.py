@@ -87,6 +87,23 @@ def same_pose(a, b):
             math.dist(a["orientation"], b["orientation"]) < 0.001)
 
 
+def restore_closed_checkpoint(home, map_file, raw, local, target):
+    if any(target[k] != local[k] for k in ("identity", "map", "anchor")):
+        raise ValueError("Server pose refers to another truck or anchor.")
+    updated, _ = translate(raw, local["identity"], local["anchor"], target["position"], target["orientation"])
+    backup = home / "backups" / (map_file.name + "-" + hashlib.sha256(raw).hexdigest() + ".bak")
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():
+        with backup.open("xb") as f:
+            f.write(raw)
+    game_closed()
+    if backup.read_bytes() != raw or map_file.read_bytes() != raw:
+        raise ValueError("Local map changed during restore.")
+    replace(map_file, updated)
+    if not same_pose(saved_target(map_file.read_bytes(), target["identity"], target["map"]), target):
+        raise ValueError("Independent restored pose check failed; original file is retained in backups.")
+
+
 class Connection:
     def __init__(self, home, cfg, args, checkpoint):
         self.home, self.cfg, self.args = home, cfg, args
@@ -289,21 +306,7 @@ class Connection:
             if (self.state.get("last_capture") and server["revision"] != self.state.get("revision")
                     and not same_pose(local, self.state["last_capture"])):
                 raise ValueError("The saved truck and server checkpoint both changed. Both copies were preserved.")
-            if any(target[k] != local[k] for k in ("identity","map","anchor")):
-                raise ValueError("Server pose refers to another truck or anchor.")
-            updated, _ = translate(raw, local["identity"], local["anchor"], target["position"], target["orientation"])
-            backup = self.home / "backups" / (self.map_file.name + "-" + hashlib.sha256(raw).hexdigest() + ".bak")
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            if not backup.exists():
-                with backup.open("xb") as f:
-                    f.write(raw)
-            game_closed()
-            if backup.read_bytes() != raw or self.map_file.read_bytes() != raw:
-                raise ValueError("Local map changed during restore.")
-            replace(self.map_file, updated)
-            actual = saved_target(self.map_file.read_bytes(), target["identity"], self.level)
-            if not same_pose(actual, target):
-                raise ValueError("Independent restored pose check failed; original file is retained in backups.")
+            restore_closed_checkpoint(self.home, self.map_file, raw, local, target)
             print(f"Restored verified vehicle checkpoint at revision {server['revision']}.")
         self.state.update(last_capture=self.cached["checkpoint"], revision=self.cached["revision"], running=False)
         self.detach()

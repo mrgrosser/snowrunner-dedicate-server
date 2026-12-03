@@ -1,16 +1,16 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.8
+# SnowRunner Dedicated Server experimental Windows client 0.2.9
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
-**Enrolled player kit:** if your administrator included both `enrollment.json` and `host.pem`, close SnowRunner, double-click **Setup.cmd**, then **Connect.cmd**. Setup finds the game in Steam, verifies the game build, server certificate and enrollment, and installs the extension. Keep the enrolled ZIP private.
+With a private enrolled kit, close SnowRunner and run **Setup.cmd**. Choose **Y** for Steam launch. Setup reuses the enrollment's designated disposable Black River campaign or prompts for an empty slot 2–4. Keep the enrolled ZIP private.
 
-**Existing player upgrade:** extract the generic dashboard ZIP into a new folder, close SnowRunner, run **Setup.cmd**, then **Connect.cmd**. Setup verifies the enrollment and certificate already in your user profile. A partial private enrollment bundle fails before installation.
+For an existing enrollment, extract the generic ZIP and run **Setup.cmd** with SnowRunner closed. Setup verifies the enrollment and certificate already in your Windows profile.
 
 ### Normal Steam launch
 
 With SnowRunner closed, double-click **Setup.cmd** and answer **Y** when asked whether to connect automatically on Steam launch. Answer **N** to disable a previous opt-in, or press Enter to keep the current setting. The command-line equivalent is `SnowRunnerClient.exe steam-start enable`. Launch SnowRunner with Steam. The installed extension requests an idle session over HTTPS with the enrolled server certificate, then sends authenticated heartbeats from the title screen and telemetry on supported maps. Another active session keeps its grant. Closing the game allows the idle grant to expire. Use `steam-start disable` with the game closed to turn this off.
 
-Select your campaign using SnowRunner's Load Game menu. This mode provides the network connection. Use Connect.cmd when you need supervised save-slot preparation, saved-vehicle association or checkpoint restoration.
+At the title screen press **Ctrl+Shift+F9**, enter the project code, and click **Join by code**. After confirmation, close the picker and choose **Load Game** and the designated Black River slot. Drive the owned CK1500, park and allow the game to autosave before exiting. Repeat the same join on return. The installed helper checks the owner's inventory at entry, matches the actual chassis against the saved pickup, reads the map snapshot and commits matching autosave checkpoints. A parked truck whose saved pose matches Docker loads through SnowRunner's ordinary campaign loader.
 
 To opt into automatic CK1500 identification, run `SnowRunnerClient.exe setup --choose-launch --enable-pickup` once with the game closed and a registered disposable Black River campaign. Enable Steam launch when prompted. The extension starts its package-pinned witness after an accepted project code assigns Black River at the title. Load the designated slot normally. Two fresh, matching chassis readings and an in-game save are required. The witness runs for up to four minutes and reads the campaign without changing it. A changed registration, unenrolled world, expired title selection or unverified campaign fails closed. An operator with an existing scoped development permit can supply `--pickup-permit PATH` in place of `--enable-pickup`.
 

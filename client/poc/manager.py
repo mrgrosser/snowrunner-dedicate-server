@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.8"
+VERSION = "0.2.9"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -276,8 +276,20 @@ def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
     if args.action == "watch-pickup":
-        from witness_pickup import witness
-        witness(home, home / "pickup-permit.json", 240, args.entry, args.pid)
+        from witness_pickup import witness, track_registry, entry_checkpoints
+        session = sys.stdin.buffer.read(33).decode("ascii") if sys.stdin else ""
+        if session and not re.fullmatch("[a-f0-9]{32}", session):
+            raise ValueError("Invalid inherited session")
+        permit_file = home / "pickup-permit.json"
+        try:
+            before_load = entry_checkpoints(home, permit_file, session) if session else {}
+            identity = witness(home, permit_file, 240, args.entry, args.pid)
+            if session:
+                track_registry(home, permit_file, args.entry, args.pid, session, identity, before_load)
+        except (ValueError, OSError, KeyError, TimeoutError) as error:
+            replace(home / "pickup-error.json", json.dumps(dict(entry_session=args.entry, pid=args.pid,
+                    error=type(error).__name__, reason=str(error)[:240])).encode())
+            raise
     elif args.action in ("connect", "worlds"):
         from world_connection import connect
         connect(args, home)
@@ -319,7 +331,7 @@ def run(args):
             install(game, kit / "payload", home)
             if receipt.exists():
                 configure(home, enrollment, cert)
-        print(f"Installed and authenticated to {profile['world']}. Use Connect.cmd to supervise a disposable campaign.")
+        print(f"Installed and authenticated to {profile['world']}.")
         if args.pickup_permit or args.enable_pickup:
             from witness_pickup import enroll
             enroll(home, args.pickup_permit, profile, {item["world"] for item in available})
@@ -327,6 +339,25 @@ def run(args):
             answer = input("Connect automatically to this world when you launch SnowRunner through Steam? "
                            "[Y enables, N disables, Enter keeps current setting] ").strip().lower()
             if answer in ("y","yes"):
+                if args.persistent_slot:
+                    from campaign import scoped_record
+                    from world_connection import remote_folder, vacant
+                    from witness_pickup import enroll
+                    remote = remote_folder(None)
+                    registration = home / "disposable.json"
+                    prior = json.loads(registration.read_bytes()) if registration.exists() else {}
+                    slot = prior.get("slot")
+                    if slot not in (2,3,4) or prior != scoped_record(profile, home, remote, slot):
+                        slot = int(input("Choose an empty slot 2–4 for your disposable Black River campaign: "))
+                        if slot not in (2,3,4) or not vacant(remote, slot):
+                            raise ValueError("The selected slot is occupied.")
+                        record = request(home, profile, "checkpoint")
+                        if record["level"] != "level_us_01_01":
+                            raise ValueError("Pickup persistence requires Black River.")
+                        stage_world(remote, json.dumps(record).encode(), slot)
+                        replace(registration, json.dumps(scoped_record(profile, home, remote, slot)).encode())
+                    enroll(home,None,profile,{item["world"] for item in available})
+                    print(f"Use Load Game, Black River slot {slot}, after joining by code.")
                 enable_steam_start(home,profile)
             elif answer in ("n","no"):
                 (home/"steam-start.ini").unlink(missing_ok=True)
@@ -398,6 +429,7 @@ def main():
     subs.add_parser("steam-start", help="Opt into an idle session on normal Steam launch").add_argument("mode", choices=("enable","disable"))
     setup = subs.add_parser("setup", help="Install and verify adjacent private enrollment.json and host.pem")
     setup.add_argument("--game-bin", type=Path)
+    setup.add_argument("--persistent-slot", action="store_true")
     permit = setup.add_mutually_exclusive_group()
     permit.add_argument("--pickup-permit", type=Path, help="Opt in with an explicit disposable campaign permit")
     permit.add_argument("--enable-pickup", action="store_true", help="Opt in with this enrollment's registered disposable campaign")

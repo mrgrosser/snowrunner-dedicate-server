@@ -16,6 +16,7 @@ sys.path[:0] = [str(ROOT/"client/poc"), str(ROOT/"client"), str(ROOT/"tools")]
 from world_connection import Connection, saved_target, same_pose
 from parked_truck import candidates
 from association import associated_identity
+from witness_pickup import entry_checkpoints
 
 
 def map_bytes(x, turn=False, uid=1):
@@ -28,6 +29,30 @@ def map_bytes(x, turn=False, uid=1):
 
 
 class WorldConnectionTest(unittest.TestCase):
+    def test_title_reconciliation_requires_checkpoint_or_attributed_server_pose(self):
+        level = self.manifest["level"]
+        truck = next(iter(candidates(self.base)))
+        saved = saved_target(self.base, truck, level)
+        moved = saved_target(self.moved, truck, level)
+        map_file = self.remote / ("2_sts_" + level + ".cfg")
+        permit_file = self.home / "pickup-permit.json"
+        permit_file.write_text(json.dumps(dict(level=level, world="world", player="guest")))
+        row = dict(vehicle_id=self.vehicle, level=level, identity=truck, checkpoint_revision=2,
+                   checkpoint=saved, pose_source="bound_client_pose", position=moved["position"],
+                   orientation=moved["orientation"])
+        with (patch("witness_pickup.campaign_scope", return_value=(self.remote,3,None,None)),
+              patch("manager.settings", return_value=self.cfg),
+              patch("manager.request", return_value={"vehicles":[row]})):
+            map_file.write_bytes(self.base)
+            self.assertEqual(entry_checkpoints(self.home, permit_file, "session"), {self.vehicle:(2,saved)})
+            map_file.write_bytes(self.moved)
+            self.assertEqual(entry_checkpoints(self.home, permit_file, "session"), {})
+            receipt = dict(vehicle_id=self.vehicle, revision=2, position=saved["position"], orientation=saved["orientation"])
+            (self.home/"registry-receipt.json").write_text(json.dumps(receipt))
+            self.assertEqual(entry_checkpoints(self.home, permit_file, "session"), {self.vehicle:(2,moved)})
+            row["pose_source"] = "client_checkpoint"
+            self.assertEqual(entry_checkpoints(self.home, permit_file, "session"), {})
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
