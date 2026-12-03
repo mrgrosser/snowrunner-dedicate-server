@@ -15,7 +15,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.12"
+VERSION = "0.2.13"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -234,6 +234,21 @@ class ServiceError(ValueError):
         super().__init__(message)
 
 
+def shared_invitation(kit):
+    path = kit / "INVITATION.txt"
+    if path.is_file():
+        code = path.read_text(encoding="utf-8-sig").strip()
+        source = "INVITATION.txt"
+    else:
+        if sys.stdin.isatty():
+            print("Paste the shared world invitation and press Enter (typing is visible): ", end="", flush=True)
+        code = sys.stdin.readline().strip()
+        source = "The entered invitation"
+    if not re.fullmatch(r"SR(?:-[A-Z2-7]{4}){4}", code, re.IGNORECASE | re.ASCII):
+        raise ValueError(f"{source} must contain one complete SR invitation with four groups of four characters.")
+    return code.upper()
+
+
 def request(home, data, endpoint, body=None, *, scoped=True):
     bearer = hmac.digest(bytes.fromhex(data["key"]), b"checkpoint-v1", "sha256").hex()
     headers = f"Authorization: Bearer {bearer}\nX-Player: {data['player']}\n"
@@ -354,9 +369,15 @@ def run(args):
                 if (json.loads(automatic.read_bytes()) != {"world": profile["world"], "version": 1}
                         or (kit / "campaign-entry.json").exists()):
                     raise ValueError("This shared-world kit does not match the enrollment")
-                code = (getpass.getpass("Shared world invitation: ") if sys.stdin.isatty()
-                        else sys.stdin.readline()).strip()
-                catalog(temporary, profile, code)
+                code = shared_invitation(kit)
+                try:
+                    catalog(temporary, profile, code)
+                except ServiceError as error:
+                    if error.status != 404:
+                        raise
+                    raise ValueError("The server could not find a current invitation for this enrollment. "
+                                     "Check that the invitation and enrollment came from the same kit.") from error
+                print("Shared world invitation accepted.")
             install(game, kit / "payload", home)
             if receipt.exists():
                 configure(home, enrollment, cert)

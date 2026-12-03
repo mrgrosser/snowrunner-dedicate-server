@@ -49,7 +49,7 @@ class SetupSteamTest(unittest.TestCase):
         self.personal.write_text(json.dumps({"CompleteSave": {"SslValue": {
             "saveId": 1, "lastLoadedLevel": "level_us_02_01", "garagesData": {}, "gameTime": 2}}}))
         self.world = "invited_black_river"
-        self.code = "fixture-invite"
+        self.code = "SR" + "-TEST" * 4
         self.enrollment = dict(host="example.invalid", port=31000, https_port=31001,
                                world=self.world, player="guest", key="34" * 32)
         (self.kit / "host.pem").write_bytes(b"-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----\n")
@@ -126,6 +126,19 @@ class SetupSteamTest(unittest.TestCase):
 
     def prepare(self):
         return lifecycle.prepare_and_launch(self.home, [str(self.exe), "-fixture"])
+
+    def test_bundled_invitation_does_not_consume_an_answer(self):
+        (self.kit / "INVITATION.txt").write_text(self.code.lower() + "\n", encoding="utf-8-sig")
+        output = self.setup_client("not an invitation")
+        self.assertIn("Shared world invitation accepted.", output)
+        self.assertNotIn(self.code, output)
+        self.assertTrue((self.home / "install.json").is_file())
+
+    def test_blank_invitation_is_rejected_locally(self):
+        with self.assertRaisesRegex(ValueError, "complete SR invitation"):
+            self.setup_client(" ")
+        self.assertEqual(self.requests, ["worlds"])
+        self.assertFalse(self.home.exists())
 
     def compatible_slot(self):
         source = self.remote / f"sts_{BLACK_RIVER}.cfg"
@@ -213,7 +226,7 @@ class SetupSteamTest(unittest.TestCase):
     def test_invalid_invite_precedes_install_and_slot_mutation(self):
         before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
         with self.assertRaises(manager.ServiceError):
-            self.setup_client("wrong")
+            self.setup_client("SR" + "-AAAA" * 4)
         self.assertEqual(self.requests, ["worlds", "campaign/catalog"])
         self.assertFalse(self.home.exists())
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})

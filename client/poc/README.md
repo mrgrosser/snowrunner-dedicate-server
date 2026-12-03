@@ -1,10 +1,10 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.12
+# SnowRunner Dedicated Server experimental Windows client 0.2.13
 
 ### Automatic shared Black River campaign
 
 The private Player B ZIP contains an enrollment and its invitation. On the
 enrolled gaming PC, extract the entire ZIP, close SnowRunner and run
-**Setup.cmd**. Enter the code from **INVITATION.txt**, choose **Y** and select
+**Setup.cmd**. Setup reads **INVITATION.txt** automatically. Choose **Y** and select
 an empty slot 2–4 if prompted. Keep this slot number. In Steam, open
 **SnowRunner → Properties → General → Launch Options** and paste the exact
 line Setup prints. Preserve any existing launch option before replacing it.
