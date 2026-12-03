@@ -12,7 +12,7 @@ import time
 BUILD = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 
 
-def enumerate_trucks(reader, rtti):
+def enumerate_trucks(reader, rtti, *, reject_capped_scan=False):
     process = reader.P
     base, size = process.module_base()
     image = rtti.read_module(process, base, size)
@@ -25,7 +25,12 @@ def enumerate_trucks(reader, rtti):
     if not selected:
         raise RuntimeError("Cannot read the local player truck")
     matches = []
-    for listener in rtti.find_instances(process, listener_type, max_hits=512):
+    listeners = rtti.find_instances(process, listener_type, max_hits=512)
+    if reject_capped_scan:
+        listeners = list(listeners)
+        if len(listeners) >= 512:
+            raise RuntimeError("Listener candidate scan reached its limit")
+    for listener in listeners:
         action = process.u64(listener + 8)
         if not action or rtti.class_name(process, action) != ".?AVcombineTruckAction@combine@@":
             continue

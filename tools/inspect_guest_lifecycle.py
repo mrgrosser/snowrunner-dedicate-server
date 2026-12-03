@@ -94,10 +94,70 @@ def verify_protocols(targets, client):
         raise ValueError("Client spawn readiness no longer reaches its own replication policy")
 
 
+def verify_readiness(raw_client, raw_session, client, session):
+    owner = "MrNetDebugClient"
+    rows = client.members[owner]
+    session_rows = session.members["GameSession"]
+    guest = (10, session_rows["client"][2])
+    accept_events = (13, session.foreign["MrNetworkConnectionManager", "SetIgnoreReplicationEvents"])
+    notify = (13, session.foreign[owner, "NotifyReadyToSpawn"])
+    enable_then_notify = [(5, 0), (7, 0), (10, session_rows["host"][2]), (4, 1), accept_events,
+                          (2, 0), (1, 1), (7, 0), guest, (4, 0), notify]
+    session_init = session.body("GameSession", "Init")
+    if not has(session_init, enable_then_notify):
+        raise ValueError("Session startup no longer accepts replication immediately before notification")
+    declaration = session.methods[session_rows["Init"][4]]
+    parameter_type = dict(fields(session.types[declaration[1]][4]))[2]
+    class_record = [value for tag, value in fields(raw_session) if tag == 7][session.types[parameter_type][2]]
+    if session.strings[dict(fields(class_record))[1]] != "GameSessionInitialData":
+        raise ValueError("Session startup parameter changed type")
+    member = session.members["GameSessionInitialData"]["multiplayerData"][2]
+    start = next(i for i in range(len(session_init)) if session_init[i:i+len(enable_then_notify)] == enable_then_notify)
+    guard = session_init[start-9:start-2]
+    branch = session_init[start-2]
+    if (guard != [(7, 1), (10, member), (59, -5), (2, 0), (7, -5), (3, 0), (48, 8)]
+            or branch[0] != 22 or branch[1] <= start + len(enable_then_notify)):
+        raise ValueError("Readiness no longer requires non-null multiplayer initial data")
+    policy = "MrNetReplicationSpawnPolicy"
+    spawn = (10, client.foreign["MrNetProtocolReplication", "spawn"])
+    sent = rows["spawned"][2]
+    expected = [(7, 0), (10, sent), (22, 4), (19, 1), (1, 1), (7, 0), (10, rows["replication"][2]),
+                spawn, (4, 0), (13, client.foreign[policy, "NotifyReadyToSpawn"]), (2, 0),
+                (5, 1), (7, 0), (60, sent), (2, 0), (19, 1)]
+    if client.body(owner, "NotifyReadyToSpawn") != expected:
+        raise ValueError("One-shot readiness declaration changed")
+    method_index = rows["Init"][4]
+    method = [value for tag, value in fields(raw_client) if tag == 8][method_index]
+    constants = [dict(fields(value)) for tag, value in fields(method) if tag == 4]
+    bindings = (
+        ("OnSpawnAllowed", "HandleSpawnAllowed", "isSpawnAllowed", "IsSpawnAllowed"),
+        ("OnAllInitialEntitiesSpawned", "HandleAllInitialEntitiesReplicated",
+         "areInitialEntitiesLoaded", "AreInitialEntitiesLoaded"),
+    )
+    for event, handler, flag, getter in bindings:
+        event_slot = client.foreign[policy, event]
+        matches = [i for i, value in enumerate(constants) if value == {1: 1, 2: event_slot}]
+        if len(matches) != 1:
+            raise ValueError(f"Cannot resolve {event} binding")
+        binding = [(7, 3), spawn, (4, 0), (6, 3), (4, 0), (4, rows[handler][2]),
+                   (7, 0), (20, 6), (16, matches[0])]
+        if not has(client.body(owner, "Init"), binding):
+            raise ValueError(f"Client no longer subscribes {handler} to the supplied policy's {event}")
+        if (not has(client.body(owner, handler), [(5, 1), (7, 0), (60, rows[flag][2])])
+                or client.body(owner, getter) != [(7, 0), (10, rows[flag][2]), (18, 1)]):
+            raise ValueError(f"Readiness flag or getter changed for {event}")
+    completed = (13, session.foreign[owner, "AreInitialEntitiesLoaded"])
+    wait = [(7, 0), guest, (3, 0), (48, 8), (24, 12), (2, 0),
+            (1, 1), (7, 0), guest, (4, 0), completed, (27, 0), (18, 1)]
+    if session.body("GameSession", "IsLoadingScreenNeedToWaitForNetwork") != wait:
+        raise ValueError("Loading predicate changed")
+
+
 def verify(bundle):
     targets = {name: raw for name, raw in modules(bundle) if name in (SESSION, CLIENT, MANAGER, CONNECTION, NATIVE, TRUCK)}
     session = ScriptModule(targets[SESSION])
     client = ScriptModule(targets[CLIENT])
+    verify_readiness(targets[CLIENT], targets[SESSION], client, session)
     verify_protocols(targets, client)
     members = session.members["GameSession"]
     owner = (10, members["host"][2])

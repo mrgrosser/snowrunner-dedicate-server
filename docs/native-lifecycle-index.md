@@ -1,0 +1,27 @@
+# Retail vehicle lifecycle, build 26218478
+
+The table covers the licensed Windows build. Ordering within a checked method comes from its compiled body. Ordering across separate callbacks requires a live trace. The parked Windows control contained no guest.
+
+| Stage | Verified behavior | What still needs an observation |
+|---|---|---|
+| Session initialization | The game session's create path initializes the entity manager and uses the connection manager's client and replication objects. | A normally admitted peer supplying the multiplayer startup data on the Docker path. |
+| Protocol installed | The connection manager constructs the client and replication protocol and installs the same replication object on the game host and client protocol. | Identity of a live peer's protocol and token in the same session. |
+| Manager ready | Non-null multiplayer startup data enables replication events and the once-only ready notification. Spawn permission and initial-delivery completion have separate callbacks and flags. | Timestamp each callback relative to a joining guest's first truck. |
+| Player introduced | The user-data handler updates the roster and sends the level clock. It makes no truck factory call. | Time the stock join event independently from first entity appearance. |
+| Network entity created | On the originating script path, truck and cargo allocation use distinct concrete constructors. On receipt, the truck constructor can initialize from the current session or defer initialization through its connection manager. The initializer obtains the session entity manager. | The native receive operation selecting the constructor and providing a valid token. The compiled class annotation alone supplies no discriminator. |
+| Vehicle identified | The truck captures or receives a descriptor. The update stores it and derives identity, packed state and model type. Constant-field checks can defer the descriptor request. | Observe the same received descriptor and entity reach a live load. |
+| Factory invoked | Both ordinary create sites in the stock truck loader pass the stored descriptor and the same network entity to the truck manager. | A genuine guest load and visible CK1500 in the reference run. |
+| Physical truck registered | The factory path associates the truck with the network entity before adding it. The independent observer checks the physical listener registration and shared physics world. | Connect the script's truck identity to one specific physical chassis in the capture. |
+| State applied | Component motion is present in the historical Alaska drive. The new observer records appearance, position, basis and disappearance for individual surveyed chassis. | Establish that a received update caused the observed motion. Motion alone cannot identify the state consumer. |
+| Peer disconnected | The stock disconnect branch separates the departing owner's trucks from tracking associations on retained trucks. | Correlate the normal guest departure and the ownership decision. |
+| Entity removed | The departing-owner branch unloads the truck and conditionally destroys its token. The stock load/unload messages carry the truck global ID, allowing a local per-run log alias. | Confirm the same truck's unload and loss from the physical survey with the host truck retained. |
+
+## Reproduction and excluded routes
+
+- `tools/inspect_guest_lifecycle.py` checks session setup and the two readiness callbacks. `tools/inspect_entity_registration.py` checks annotated classes, constructor choice on the originating path, receiving initialization and pool insertion.
+- `tools/inspect_gameplay_descriptor.py` checks descriptor provenance into the factory and the arguments of stock truck log messages. `tools/inspect_received_entity.py` checks typed loading and owner-scoped departure.
+- `tools/inspect_blueprint_entity_boundary.py` checks the 155 blueprint-labelled modules in each installed variant. The matching trailer-fit test passes a null network entity. Using that test to create a physical truck would leave the required network association unverified.
+- The installed loader passes a script context to extensions. Its game-state service supplies state and level queries. The checked context provides no typed spawn-policy or network-entity constructor. A frame tick does not supply the required game-owned references.
+- Four script classes have the parameterless `net_entity` annotation. A truck declares a `net_token` and marks its initial descriptor, owner and transform inputs with `net_update`. Separately, retailer-provided native diagnostics describe validation of a local class, a compatible remote class hash and an instance token in the current replication system. No wire format, hash algorithm or relative validation order has been established. The trailer attachment path resolves a previously published `MrNetEntityRef` and checks the loaded truck. It consumes an existing association.
+- Native RTTI identifies a spawn handler factory and handler. Targeted decompilation of their five virtual slots in the existing Ghidra database yielded no reliable call to object construction. Their signatures and ordering cannot be used as a callable adapter.
+- The capture keeps stock log aliases separate from physical aliases and returns an error on a process or player change. A full chassis survey spans several seconds; shorter-lived actors can fall between surveys. Physical absence has meaning only within the population enumerable by that reader.

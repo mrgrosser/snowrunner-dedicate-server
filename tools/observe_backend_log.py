@@ -26,9 +26,21 @@ MAX_LINE = 8192
 CHUNK = 65536
 MAX_BYTES = 16 * 1024 * 1024
 
+# Accept only a complete record with the exact stock category. The type and
+# globalId arguments change order between the replicated and loaded messages.
+TRUCK_LOG = rb"\[NetTruckLogs\][ \t]+"
+TRUCK_TYPE = rb"[A-Za-z0-9_.:/-]{1,128}"
+GLOBAL_ID = rb"(?P<gid>[A-Za-z0-9_.:{}/-]{1,192})"
+TRUCK_MESSAGES = {
+    "replicated": re.compile(TRUCK_LOG + rb"Replicated host truck " + TRUCK_TYPE + b" " + GLOBAL_ID
+                             + rb", are initial entities loaded: (?:true|false|0|1)"),
+    "loaded": re.compile(TRUCK_LOG + rb"Loaded: " + GLOBAL_ID + b" " + TRUCK_TYPE),
+    "unloaded": re.compile(TRUCK_LOG + rb"Unloaded: " + GLOBAL_ID),
+}
+
 
 class FreshLog:
-    def __init__(self):
+    def __init__(self, *, correlate_trucks=False):
         self.started = False
         self.identity = None
         self.offset = 0
@@ -36,12 +48,15 @@ class FreshLog:
         self.partial = b""
         self.skip_partial = False
         self.total = 0
+        self.truck_key = os.urandom(32) if correlate_trucks else None
+        self.truck_events = []
 
     def digest(self, stream):
         stream.seek(max(0, self.offset - 64))
         return hashlib.sha256(stream.read(min(self.offset, 64))).digest()
 
     def read(self, path):
+        self.truck_events = []
         try:
             stream = path.open("rb")
         except FileNotFoundError:
@@ -79,6 +94,15 @@ class FreshLog:
                 self.partial += part
                 if complete:
                     line = self.partial.rstrip(b"\r")
+                    if self.truck_key and line.startswith(b"[NetTruckLogs]"):
+                        for kind, pattern in TRUCK_MESSAGES.items():
+                            match = pattern.fullmatch(line)
+                            if match:
+                                gid = match["gid"]
+                                if gid.lower() not in {b"null", b"none", b"unknown", b"invalid", b"-1"} and gid.strip(b"{}0-"):
+                                    alias = hashlib.blake2s(gid, key=self.truck_key, digest_size=12).hexdigest()
+                                    self.truck_events.append({"event": kind, "log_truck_alias": alias})
+                                break
                     for name, pattern in PATTERNS.items():
                         if pattern.fullmatch(line):
                             events.append(name)
@@ -92,9 +116,11 @@ class FreshLog:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
+    parser.add_argument("--correlate-trucks", action="store_true",
+                        help="Emit per-run truck aliases only for exact [NetTruckLogs] records")
     parser.add_argument("--seconds", type=int, default=60, choices=range(1, 901), metavar="1..900")
     args = parser.parse_args()
-    reader = FreshLog()
+    reader = FreshLog(correlate_trucks=args.correlate_trucks)
     end = time.monotonic() + args.seconds
     counts = dict.fromkeys(PATTERNS, 0)
     while True:
@@ -106,6 +132,8 @@ def main():
         for event in events:
             counts[event] += 1
             print(json.dumps({"observed_utc_ms": time.time_ns() // 1000000, "event": event}), flush=True)
+        for event in reader.truck_events:
+            print(json.dumps({"observed_utc_ms": time.time_ns() // 1000000, **event}), flush=True)
         remaining = end - time.monotonic()
         if remaining <= 0 or reader.total >= MAX_BYTES:
             break
