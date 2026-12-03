@@ -53,3 +53,30 @@ class TimelineTest(unittest.TestCase):
         for pid, identity in ((2, "local"), (1, "different")):
             with self.assertRaises(ValueError):
                 timeline.sample(dict(pid=pid, trucks=[row(identity, local=True)]))
+
+    def test_tracks_baseline_chassis_independently_of_arrivals(self):
+        timeline = SurveyTimeline()
+        player = row("driver", local=True)
+        frames = [
+            [row("parked", 2)], [row("parked", 2)],
+            [dict(row("parked", 20), registered=False)], [row("parked", 5)],
+            [], [row("parked", 90)],
+        ]
+        records = []
+        for now, others in enumerate(frames):
+            events = timeline.sample(dict(pid=1, trucks=[player, *others]))
+            records.append(dict(source="chassis", observed_ms=now, window_start_ms=now, events=events))
+        end = dict(source="finished", observed_ms=len(frames))
+        stationary = summarize(records[:2] + [end], baseline_actor=2)["selected_baseline_chassis"]
+        self.assertTrue(stationary["present_in_final_survey"])
+        self.assertEqual(stationary["maximum_displacement_m"], 0.0)
+        result = summarize(records + [end], baseline_actor=2)
+        self.assertEqual(result["registered_nonplayer_arrivals"], 1)
+        self.assertEqual(result["selected_baseline_chassis"], dict(
+            surveys_present=4, surveys_registered_in_player_world=3,
+            present_in_final_survey=False, maximum_displacement_m=3.0))
+        for alias in (1, 3):
+            with self.assertRaises(ValueError):
+                summarize(records + [end], baseline_actor=alias)
+        with self.assertRaises(ValueError):
+            summarize(records, baseline_actor=2)

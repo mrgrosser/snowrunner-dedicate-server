@@ -1,0 +1,39 @@
+# Live multiplayer and returning truck ownership
+
+The December 3 licensed two-PC trial failed simultaneous driving. The gaming player saw a pickup stay beside the KEEP CLEAR doors while its owner drove to the cable spools. The development player never saw the gaming player's pickup. Each of two development-side surveys found 25 chassis and placed the nearest non-driver more than 60 m from the incoming peer position. On earlier launches both clients had seen a foreign **offline** parked pickup. That earlier result establishes what the campaign loader can realize on entry. [Retail trial record](../PROGRESS.md)
+
+## Path A — game-managed multiplayer
+
+Saber describes stock co-op as peer-to-peer with one player's PC hosting. Steam documents lobby discovery and the subsequent transition to gameplay as separate application responsibilities. A licensed reference host saw a guest and their ZiKZ on its roster and map. After the guest left, the ZiKZ disappeared from the host's map and vehicle list. This establishes a real guest lifecycle under a retail host. Docker project-code admission and Steam invitation delivery have separate evidence. Independent native session admission remains unverified. [Saber connection guide](https://support.saber.games/hc/en/snowrunner/articles/snow-runner-connection-issues-8) · [Valve matchmaking and lobbies](https://partner.steamgames.com/doc/features/multiplayer/matchmaking) · [Stock session observations](../PROGRESS.md)
+
+Prior static inspection of Steam build 26218478 found that the co-op host starter obtains its level and world from the host save. The retail multiplayer session initializes its region, entity manager and client. The connection manager installs the replication protocol, and the readiness path uses its spawn policy for initial entities. A replicated truck descriptor and owner feed the game-owned truck entity, which can create the physical truck and its replica controller. Ghidra diagnostics and the shipped scripts support these relationships. The exact callbacks taken during a given retail join remain unknown. [Native lifecycle findings](native-vehicle-integration.md) · [Session lifecycle](session-lifecycle.md)
+
+Docker owns the canonical campaign, enrollments and revisions. A licensed retail host launching a reconstructable working copy can serve as a reference for the stock lifecycle. The target topology requires an independent Docker gameplay host. It still needs a legitimate game-side session and replication integration. The reviewed public material supplies no such interface. [Compatibility paths](native-compatibility.md)
+
+## Path B — reuse a campaign-loaded truck
+
+The existing launcher selects foreign parked descriptors before retail opens the map. The installed live receiver records incoming poses. The inspected extension interfaces provide game state and a render-driven callback. An ownership-aware operation for submitting a pose to the receiver's game simulation has yet to be identified. Saber's modding guide documents authored truck placement and activation in the map editor. [Campaign preparation](../client/poc/automatic_campaign.py) · [Native interface inventory](native-vehicle-integration.md) · [Saber truck authoring](https://expeditions-guides.saber.games/map_modding/creating_a_map/trucks/adding_trucks/)
+
+The shipped scripts contain a mechanism for associating an existing truck with a network entity. Its verified callers use multiplayer context. The creation callback selects trailers, and other callers use the current player's truck, garage exit or a gateway. Applying these findings to a foreign parked CK1500 requires an independently verified owner-scoped adoption operation and a game-owned simulation callback. Classification as parked, a matching position, or an incoming packet supplies neither. The shipping client's implementation does not perform that handoff. [Existing-truck sharing findings](native-vehicle-integration.md)
+
+## Read-only handoff measurement
+
+The lifecycle summarizer now follows one non-driver chassis present in the first survey. The previous arrival count omitted the parked copy because that copy already existed. Keep the game build fixed and capture with the existing lifecycle recorder. Select the private first-survey actor alias using an independently checked saved vehicle identity and enrollment. If several candidates fit, mark the target unknown. A survey alias alone has no owner information. [Capture tool](../tools/capture_retail_lifecycle.py) · [Saved identity comparison](../client/poc/association.py)
+
+For an existing private capture in PowerShell, substitute its checked integer alias for `N`.
+
+```powershell
+Get-Content -LiteralPath .\private-capture.jsonl | python tools/summarize_retail_lifecycle.py --baseline-actor N
+```
+
+The report gives the number of surveys containing the same chassis, the number verifying its registration in the player's physics world, its presence in the final survey and its greatest sampled displacement from the initial position while registered there. A null distance means no eligible sample existed. An alias ends at its first sampled disappearance. A replacement receives a new alias and counts separately if registered on arrival. Events between surveys may be missed. Screens from both players are required to establish visible movement, stopping and turning. The tool reads only the supplied capture and emits no raw positions or actor IDs. [Summarizer](../tools/summarize_retail_lifecycle.py)
+
+**Archived licensed solo control, reanalyzed December 3.** Three complete surveys contained 25 baseline chassis. One was the registered local driver. The other 24 lacked registration in the driver's physics world. A selected non-driver persisted for all three samples and returned zero registered samples and null eligible displacement. No peer joined this control.
+
+**Automated fixtures.** The tests cover a stationary baseline target, a registered move of 3 m, a larger change while unregistered, and a disappearance followed by an address reuse. The later arrival leaves the first lifetime's distance at 3 m. Selecting the driver, selecting an actor absent from baseline or using an incomplete capture fails. [Regression tests](../tests/test_retail_lifecycle.py)
+
+## Next retail acceptance
+
+1. Before involving the second player, identify a supported owner-scoped integration for the selected topology. For Path A, first establish an independent game-managed admission and replication interface. Use licensed stock co-op as a separate reference when a particular lifecycle transition needs comparison. For Path B, first identify a supported way to adopt the authenticated peer's truck and apply its updates on the simulation thread.
+2. Start the receiving survey before the owner returns. Bind the existing parked truck to the canonical vehicle and owner with the same map revision. During the join, record which chassis survives or disappears, any replacement, and whether two representations coexist. Keep the local driver under local control. Ambiguous ownership or a survey gap leaves that portion unverified.
+3. With the two clients on the same loaded map, have each owner drive, turn and stop while the other observes. Record both screens, receiver-side chassis movement and the owner's association. Disconnect, reconnect and repeat the observation by canonical vehicle ID. Record invitation delivery, native entry, loaded map, attributed physical state and visible movement individually. SHARED-3 and SHARED-4 remain open.
