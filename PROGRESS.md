@@ -6,9 +6,24 @@ although the registered Steam directory contained slot 4 files. After creating
 a campaign in the empty card, the player reported parking and supplied an
 in-game image of the pickup with its parking brake engaged. The Linux service
 received the second player's authenticated Black River session and position.
-At that check the registry still held only the first player's parked truck.
-The second player's truck identity, durable checkpoint and return visibility
-on the first PC are pending. The cause of the blank card is undetermined.
+The registered map file still had its prelaunch timestamp while the pickup
+was parked. At 12:16:29 local time, retail wrote the slot 4 Black River map.
+The service then reported a verified vehicle binding and a revision 1 parked
+checkpoint with descriptor for the second player. The two players had distinct
+vehicle IDs. The cause of the blank card is undetermined.
+
+After the gaming player exited, the development player's catalog returned the
+offline truck and its parked descriptor. Steam prepared the development
+player's enrolled slot 2 and displayed its refresh notice. On the next Steam
+launch the player authenticated, selected Load Game and entered Black River.
+A read-only survey of the running retail game matched two distinct physical
+chassis to the two saved identities. The development player controlled the
+pickup by the garage doors. The gaming player's chassis was 0.592 m from its
+published checkpoint. The two saved positions were 47.86 m apart. The
+development client also produced a current receipt for its own pickup. The
+garage-facing camera showed the local pickup. Visual confirmation of the
+garage-door pickup from the gaming PC is pending. This trial did not exercise
+simultaneous driving.
 
 **December 3, automatic shared campaign candidate 0.2.12.** On Steam build
 26218478 the development player entered the project code, loaded the reserved
