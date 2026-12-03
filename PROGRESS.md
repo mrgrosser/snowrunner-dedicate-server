@@ -1,10 +1,64 @@
 # Persistent multiplayer world
 
+**December 3, fresh garage deployment and return passed with candidate 0.2.10.**
+The licensed Steam client joined an empty test world on the separate Linux host.
+The player selected an owned CK1500 from Truck Storage, deployed it and left the
+Black River garage. The game loaded the truck onto the apron and Docker registered
+its first checkpoint at revision 1. The player drove 17.94 m, parked beside the
+pipes and cones and quit. The final saved position reached Docker at revision 2.
+
+A fresh Steam launch redeemed the same invitation and entered the same reserved
+campaign without intervening setup or save edits. The pickup appeared beside the
+same pipes with its handbrake engaged. The new managed session matched the same
+persistent ID, revision and position (within 1 mm). Docker returned one vehicle.
+An independent read-only chassis survey found exactly one registered chassis
+within 3 m of the checkpoint, under player control. Compared with the predeployment
+save, the returned map had one additional CK1500 descriptor, matching the active
+truck, and retained all prior CK1500 descriptors. This used project-code admission.
+The trial did not exercise stock Steam invitation callbacks. The 80 regression
+tests, the packaged automatic pickup witness and the ZIP's loopback installation,
+authentication, restore and uninstall tests passed. Afterward the original 0.2.9
+client binaries, profile and reserved save files were restored and hash-checked.
+
+**December 3, shared-map entry on the licensed development PC.** The 0.2.10
+candidate consumed the full durable snapshot at the title after code redemption.
+On loading disposable Black River slot 2, the same session reported two distinct
+vehicle records. The local CK1500 matched its live chassis. The offline test
+enrollment held a synthetic vehicle identity with a saved checkpoint. The client
+reported that record as unresolved. No game-owned chassis was attributed to the
+offline record. PERSIST-5 through PERSIST-7 remain open.
+
+**Storing an already registered truck.** In a separate trial the operator recovered the local pickup, retained it,
+selected it in Truck Storage, chose Deploy and left the garage. The truck appeared
+on the apron. Comparing copied saves before and after showed two CK1500 descriptors
+on both sides. One descriptor kept its GUID. The active pickup's descriptor
+received a new GUID and matched the new live chassis. A subsequent game-authored
+warehouse save contained one owned CK1500 with empty `id` and `globalId` fields.
+Model, appearance and position alone cannot link the new instance to the old
+Docker ID. The candidate now withholds a new registration when a previously
+registered pickup is missing from the same map. This preserves the old checkpoint.
+
+The retail-session and saved-descriptor evidence above concerns stock Black River.
+Saber documents adding trucks with instance IDs and poses in an authored map.
+That path requires a map built with the editor. The examined native multiplayer
+loader requires a retail replication entity associated with the session. Neither
+path has yet realized this offline checkpoint on stock Black River.
+[Saber map editor documentation](https://expeditions-guides.saber.games/map_modding/creating_a_map/trucks/adding_trucks/)
+and [native truck loading evidence](docs/native-vehicle-integration.md).
+
+A read-only comparison of the garage trial's copied maps found one new CK1500
+descriptor and one new distinct GUID. The decoded map grew by 4,665 bytes, with
+changes outside the added truck. A single insertion cannot reproduce the returned
+map. The new map GUID appeared once in the returned map and nowhere in the
+corresponding campaign JSON keys or values. The existing reader can locate known
+truck transforms, but this comparison supplied neither complete record boundaries
+nor a transferable owner binding for a second campaign.
+
 **December 3, licensed Windows client acceptance.** On Steam build 26218478, the install-once 0.2.9 client redeemed a project code in the game process, reported loading the designated Black River campaign and associated the active CK1500 with a unique saved vehicle. The pickup was already deployed on the garage apron. Windows driving input moved it approximately 7.56 m and its handbrake was visibly engaged in the new position. The Docker map snapshot carried the attributed chassis transform. The independent exit-save and accepted checkpoint matched in position and orientation.
 
 A quick second quit exposed the chassis disappearing from the last client reading during save. The release retains the preceding attributed observation for a time-correlated final save. In the repeat trial the ordinary quit committed checkpoint revision 4 and renewed the disposable campaign fingerprint. With zero connected players the isolated container restarted. A fresh Steam launch of the same installed release used the original enrollment and code, loaded the same slot, and matched the previous vehicle ID, position, orientation and revision. The pickup appeared at the parking spot. Docker returned exactly one vehicle for the player. This repeat required no setup or operator save edit between runs.
 
-After the owner exited, a different authenticated protocol client received the offline truck in the map snapshot. Remote game-side visibility and a fresh deployment from garage inventory remain open. The tested owner's local campaign already contained the parked vehicle. No stock Steam invitation callback or native co-op admission was part of this project-code test. The test used the independent Linux persistence lab on the existing server revision and 75 regression tests passed.
+After the owner exited, a different authenticated protocol client received the offline truck in the map snapshot. The tested owner's local campaign already contained the parked vehicle. The later 0.2.10 trial above covers a first deployment from garage inventory. Remote game-side visibility remains open. No stock Steam invitation callback or native co-op admission was part of this project-code test. The test used the independent Linux persistence lab on the existing server revision and 75 regression tests passed.
 
 **December 3, 2026.** Built and deployed `ad86bfe` to the isolated persistence Compose project on the Linux host. The 74 Python regression tests passed, including Docker-issued code redemption and checkpoint conflict handling. The deployed verifier used two temporary enrollments to register distinct vehicles, exchange authenticated full poses and read the shared map registry. It checked owner-only inventory, a map-scoped delta, and retention after both players left. After an actual Docker restart, the zero-player world retained its settings, revision, vehicle IDs and transforms. The returning enrollment recovered the same checkpoint and vehicle ID. SQLite integrity passed. The production container remained healthy with the same identity and start time.
 

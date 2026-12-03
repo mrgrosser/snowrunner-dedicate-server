@@ -14,7 +14,9 @@ A persistent Black River campaign for licensed SnowRunner players. The goal is f
 | Offline records in a shared map | A second authenticated protocol client received the offline owner's vehicle in its map snapshot. Physical visibility in a second retail client remains open. |
 | Regression coverage | The 0.2.9 baseline passed 75 automated tests and the packaged helper's identity and save-protection checks. |
 
-The retail trial started with a deployed, player-controlled pickup. Fresh deployment from garage inventory has its own acceptance test. The verified configuration uses Steam build 26218478, a disposable Black River campaign and the install-once Windows extension.
+The 0.2.9 trial started with a deployed, player-controlled pickup on Steam build 26218478, using a disposable Black River campaign and the install-once Windows extension.
+
+**Development candidate 0.2.10.** A licensed player deployed an owned CK1500 from the garage into an empty test world, drove 17.94 m, parked and quit. On reconnect the same pickup appeared at the parking spot. Docker reported one vehicle and an independent survey found one player-controlled chassis there. In a separate two-owner trial the client received the offline truck record during world entry. Physical visibility for that truck remains open. The candidate passed 80 regression tests. [Development results](PROGRESS.md)
 
 ## Architecture
 
@@ -79,6 +81,6 @@ Project invitations use the extension's picker. Stock crossplay-code admission t
 
 ## Roadmap and contributions
 
-The next milestones are fresh garage deployment, realization of a stationary offline vehicle during world entry, and two licensed clients seeing the same parked vehicle. Live movement synchronization and shared gameplay progression follow. Fuel, damage, upgrades, add-ons and cargo require field-specific verification. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
+The next milestone is loading a stationary offline owner's truck during world entry. After that, two licensed clients must see the same parked vehicle and the returning owner must regain control. Storing an already registered truck and deploying it again can change its native ID. The candidate pauses registration when that change makes ownership ambiguous. Live movement synchronization, shared gameplay progression, fuel, damage, upgrades, add-ons and cargo require further verification. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
 
 Run `python -m unittest discover -s tests -v` from the repository root. Use licensed test sessions, separate disposable campaigns and an isolated Compose project for native experiments. In contributions, identify the tested client build, commit, reproduction steps and evidence. Record snapshot receipt, map entry, vehicle ownership and visible game behavior independently. Keep private enrollments, codes, captures, saves, infrastructure details and proprietary binaries out of Git. [Development instructions](AGENTS.md) · [Environment checks](docs/environment.md) · [Research findings](research/FINDINGS.md)
