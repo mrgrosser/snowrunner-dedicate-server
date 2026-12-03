@@ -32,6 +32,9 @@ def discover(db, world, tower):
         state = record["state"]
         if state["active_map"] != BLACK_RIVER:
             raise ValueError("World is on another map")
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='canonical_campaigns'").fetchone()
+                and db.execute("SELECT 1 FROM canonical_campaigns WHERE world=?", (world,)).fetchone()):
+            raise ValueError("Canonical worlds use invitation-scoped campaign transactions")
         discoveries = state["maps"][BLACK_RIVER]["discovery"]
         if discoveries.get(tower) is True:
             return record["revision"]
@@ -174,7 +177,8 @@ def make_checkpoint_server(host, port, directory, active_world, credential, cert
                 body = None
                 if self.command == "POST":
                     length = int(self.headers.get("Content-Length","0"))
-                    if self.headers.get("Transfer-Encoding") or not 1 <= length <= 4096:
+                    limit = 65536 if self.path == "/campaign/commit" else 4096
+                    if self.headers.get("Transfer-Encoding") or not 1 <= length <= limit:
                         raise ValueError("Invalid body length")
                     body = json.loads(self.rfile.read(length))
                 result = world_api.handle(self.path, self.command, self.headers["X-Player"],

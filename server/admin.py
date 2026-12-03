@@ -31,6 +31,8 @@ LEVEL = re.compile(r"level_[a-z0-9_]{1,64}")
 ROUTES = {
     "/api/codes/issue": ("issue_code", {"world", "access", "player", "ttl_seconds"}),
     "/api/codes/revoke": ("revoke_code", {"code_id"}),
+    "/api/campaign/approve-seed": ("approve_campaign_seed", {"world", "player", "source_sha256"}),
+    "/api/campaign/reward-policy": ("configure_campaign_rewards", {"world", "policy", "expected_revision"}),
     "/api/worlds/create": ("create_world", {"world", "map", "hour"}),
     "/api/worlds/select": ("select_world", {"world"}),
     "/api/players/enroll": ("enroll", {"player"}),
@@ -262,7 +264,7 @@ def make_server(bind, port, world, db_path, token_file, metrics, *, cert_file, k
                         result = backup_database(db_path, backup_dir)
                     finally:
                         backup_lock.release()
-                elif op in ("issue_code", "revoke_code"):
+                elif op in ("issue_code", "revoke_code", "approve_campaign_seed", "configure_campaign_rewards"):
                     result = settings[op](**body)
                 elif op in ("create_world", "settings"):
                     with closing(sqlite3.connect(db_path, timeout=5)) as db:

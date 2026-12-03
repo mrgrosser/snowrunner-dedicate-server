@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from checkpoint import make_checkpoint_server
 from lan_world import change, signed
 from runtime import Config, Runtime
+import canonical_campaign
 
 
 class WorldAPITest(unittest.TestCase):
@@ -67,6 +68,90 @@ class WorldAPITest(unittest.TestCase):
             self.assertEqual(res.status,status)
             if status == 200:
                 return json.loads(data)
+
+    def campaign_invite(self, player):
+        invite = self.runtime.world_api.codes.issue("second","private",player,600)
+        self.request("/campaign/catalog",dict(world="second",code=invite["code"]),player=player)
+        return invite
+
+    def campaign_write(self, op, state, **payload):
+        return dict(world="second", operation=op, transaction_id=secrets.token_hex(16),
+                    expected_revision=state["revision"], expected_profile_revision=state["profile_revision"], **payload)
+
+    def test_canonical_seed_authority_scope_legacy_and_restart(self):
+        from checkpoint import discover
+        w = {"world":"second"}
+        self.request("/campaign/state",w,status=403)
+        self.campaign_invite("driver")
+        self.campaign_invite("reader")
+        self.request("/campaign/state",{"world":"first"},status=403)
+        discover(self.runtime.db,"second","US_01_01_W3")
+        before = self.request("/campaign/state",w)
+        self.assertFalse(before["initialized"])
+        p = dict(rank=14,money=23000,ownedTrucks={"chevrolet_ck1500":1})
+        seed = self.campaign_write("seed",before,profile=p,source_sha256="1"*64,towers=["US_01_01_W1"])
+        self.request("/campaign/commit",seed,status=403)
+        canonical_campaign.approve_seed(self.runtime,"second","driver","1"*64)
+        self.request("/campaign/commit",seed,player="reader",status=403)
+        self.request("/campaign/commit",dict(seed,source_sha256="2"*64),status=403)
+        seeded = self.request("/campaign/commit",seed)
+        self.assertEqual(seeded["towers"],["US_01_01_W1","US_01_01_W3"])
+        self.assertEqual(seeded["profile"],p)
+        self.assertEqual(seeded["reward_policy"],"none")
+        with self.assertRaises(ValueError):
+            discover(self.runtime.db,"second","US_01_01_W4")
+        with self.assertRaises(FileExistsError):
+            canonical_campaign.approve_seed(self.runtime,"second","reader","2"*64)
+        self.assertIsNone(self.request("/campaign/state",w,player="reader")["profile"])
+        newer = self.campaign_write("discover",seeded,towers=["US_01_01_W4"])
+        self.request("/campaign/commit",newer)
+        self.stop()
+        self.start()
+        self.assertEqual(self.request("/campaign/commit",seed),seeded)
+        self.assertIn("US_01_01_W4",self.request("/campaign/state",w)["towers"])
+        self.assertEqual(self.request("/campaign/commit",dict(seed,towers=[]),status=None),
+                         (409,{"error":"transaction_id_reused"}))
+        self.request("/campaign/commit",dict(seed,transaction_id=secrets.token_hex(16)),status=409)
+
+    def test_canonical_competing_personal_updates_monotone_discovery_and_rewards(self):
+        w = {"world":"second"}
+        p = dict(rank=2,money=102,ownedTrucks={})
+        invite = self.campaign_invite("reader")
+        self.campaign_invite("driver")
+        canonical_campaign.approve_seed(self.runtime,"second","driver","a"*64)
+        seed = self.campaign_write("seed",self.request("/campaign/state",w),profile=p,source_sha256="a"*64,towers=[])
+        base = self.request("/campaign/commit",seed)
+        read = lambda: self.request("/campaign/state",w,player="reader")
+        post = lambda req: self.request("/campaign/commit",req,player="reader",status=None)
+        personal = self.campaign_write("import",read(),profile=dict(p,rank=9),source_sha256="b"*64)
+        self.assertEqual(post(dict(personal,towers=["US_01_01_W1"]))[0],400)
+        self.assertEqual(post(personal)[0],200)
+        self.assertEqual(post(dict(personal,transaction_id=secrets.token_hex(16),expected_profile_revision=1))[0],409)
+        before = read()
+        changes = [self.campaign_write("profile",before,profile=dict(p,money=m),source_sha256="b"*64)
+                   for m in (90,80)]
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(post,changes))
+        self.assertEqual(sorted(code for code,_ in replies),[200,409])
+        rejected = changes[next(i for i,(code,_) in enumerate(replies) if code==409)]
+        self.assertEqual(post(rejected),(409,{"error":"profile_revision_conflict"}))
+        self.assertEqual(self.runtime.db.execute("SELECT request FROM campaign_conflicts WHERE tx=?",
+                         (rejected["transaction_id"],)).fetchone()[0],canonical_campaign.encode(rejected))
+        self.assertEqual(self.request("/campaign/state",w)["profile"],p)
+        canonical_campaign.configure_rewards(self.runtime,"second","record_only",base["revision"])
+        added = self.campaign_write("discover",before,towers=["US_01_01_W3"])
+        result = post(added)[1]
+        self.assertEqual(result["reward_events"],["US_01_01_W3"])
+        self.assertEqual(result["profile"],read()["profile"])
+        same = self.request("/campaign/commit",self.campaign_write("discover",base,towers=added["towers"]))
+        self.assertEqual(same["revision"],result["revision"])
+        self.assertEqual(same["reward_events"],[])
+        other = self.request("/campaign/commit",self.campaign_write("discover",base,towers=["US_01_01_W4"]))
+        self.assertEqual(other["towers"],["US_01_01_W3","US_01_01_W4"])
+        self.assertEqual(other["reward_events"],["US_01_01_W4"])
+        self.runtime.world_api.codes.revoke(invite["code_id"])
+        self.request("/campaign/state",w,player="reader",status=403)
+        self.assertEqual(post(added)[0],403)
 
     def test_project_code_private_redemption_persistence_expiry_and_revocation(self):
         codes = self.runtime.world_api.codes

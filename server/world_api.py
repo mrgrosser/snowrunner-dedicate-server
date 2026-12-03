@@ -6,6 +6,7 @@ import secrets
 import time
 
 import campaign_descriptors
+import canonical_campaign
 import entry_descriptor
 from checkpoint import validate_target
 from session_codes import SessionCodes
@@ -17,6 +18,7 @@ ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST
           "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
           "/world-snapshot":"GET", "/persistent-world":"GET", "/vehicles":"GET", "/campaign-entry-map":"GET",
           "/campaign/catalog":"GET POST", "/vehicles/descriptor":"POST", "/vehicles/descriptor/retire":"POST",
+          "/campaign/state":"POST", "/campaign/commit":"POST",
           "/world-session/switch":"POST", "/world-session/code":"POST"}
 
 
@@ -54,6 +56,7 @@ class WorldAPI:
                 world TEXT NOT NULL, identity TEXT NOT NULL, vehicle TEXT NOT NULL,
                 PRIMARY KEY(world,identity)) WITHOUT ROWID""")
             campaign_descriptors.schema(runtime.db)
+            canonical_campaign.schema(runtime.db)
             columns = {row[1] for row in runtime.db.execute("PRAGMA table_info(registered_vehicles)")}
             for column, definition in (
                 ("world_revision", "INTEGER NOT NULL DEFAULT 0"),
@@ -253,7 +256,22 @@ class WorldAPI:
                     worlds.append(dict(world=name, revision=rev, level=state["active_map"], hour=state["clock_hour"]))
                 return {"worlds":worlds, "boot_id":self.boot_id, "protocol_versions":list(PROTOCOL_VERSIONS),
                         "capabilities":["title_world_switch_v1", "project_session_codes_v1", "persistent_registry_v1",
-                                        "automatic_parked_descriptors_v1"]}
+                                        "automatic_parked_descriptors_v1", "canonical_black_river_v1"]}
+            if path in ("/campaign/state", "/campaign/commit"):
+                if (not isinstance(body,dict) or not isinstance(body.get("world"),str)
+                        or not re.fullmatch(r"[a-z0-9_-]{1,32}",body["world"])
+                        or any(headers.get_all(k) for k in ("X-World","X-Session","X-Vehicle"))):
+                    raise ValueError("Expected a closed-game campaign request")
+                world = body["world"]
+                campaign_descriptors.check_permission(r, player, world)
+                owner = r.enrollment(player)
+                try:
+                    if path == "/campaign/state":
+                        fields(body, {"world"})
+                        return canonical_campaign.state(r.db,world,owner)
+                    return canonical_campaign.commit(r.db,owner,body)
+                except canonical_campaign.CampaignConflict as exc:
+                    raise Conflict(str(exc)) from exc
             if path == "/campaign/catalog" and method == "POST":
                 if (not isinstance(body,dict) or set(body) not in ({"world"}, {"world","code"})
                         or not isinstance(body["world"],str) or not re.fullmatch("[a-z0-9_-]{1,32}",body["world"])

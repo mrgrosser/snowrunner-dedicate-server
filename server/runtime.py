@@ -15,6 +15,7 @@ import threading
 import time
 
 import admin
+import canonical_campaign
 import checkpoint
 from lan_world import WorldEndpoint, change
 from world_store import dispatch, migrate
@@ -412,6 +413,8 @@ def serve(runtime, stop, bind="0.0.0.0"):
             backup_dir=cfg.data / "backups", disconnect=runtime.disconnect, settings={
                 "select_world": runtime.select, "enroll_player": runtime.enroll, "revoke_player": runtime.revoke,
                 "issue_code": runtime.world_api.codes.issue, "revoke_code": runtime.world_api.codes.revoke,
+                "approve_campaign_seed": lambda **body: canonical_campaign.approve_seed(runtime, **body),
+                "configure_campaign_rewards": lambda **body: canonical_campaign.configure_rewards(runtime, **body),
                 "list_players": runtime.list_players, "record_event": runtime.event, "public_host": cfg.public_host,
                 "udp_port": cfg.udp, "https_port": cfg.https}))
         for service in (http, ui):
