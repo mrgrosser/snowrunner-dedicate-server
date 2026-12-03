@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server experimental Windows client 0.3.0
+# SnowRunner Dedicated Server experimental Windows client 0.3.1
 
 ### Canonical campaign trial
 
@@ -30,7 +30,9 @@ For the first player, give the administrator the source digest printed by **copy
 
 Slot 1 uses `CompleteSave.cfg`. Slots 2–4 use suffixes 1–3. A save card and the files in Steam's folder can disagree. **slots** reports what the files support and flags inconsistencies. Read-only personal import can use a valid campaign from another map. Gameplay mounting currently requires a Black River template. Truck inventories with different ownership counts require additional verification. [Field coverage and limits](../../ARCHITECTURE.md#campaign-ownership-and-import)
 
-To reconstruct after a server restart, use **copy** with `--workspace return-test` and the same enrollment and original slot. Use **pull** with that workspace to apply the server's current profile and discoveries to the fresh template. The independent working directory preserves the first working copy and its gameplay files. Use the same workspace option on a subsequent **mount**. Unknown fields, equipment and sidecars come from whichever template you copied.
+To reconstruct after a server restart, use **copy** with `--workspace return-test` and the same enrollment and original slot. Use **pull** with that workspace to inspect the server's supported fields on the fresh template. The independent directory preserves the first working copy. Gameplay requires a matching fingerprint for the opaque native campaign fields and slot sidecars. For example, an older template can still contain equipment that the player sold. That template can show the updated balance in a detached inspection, but mounting it or using it to publish another sale is blocked. Use the retained gameplay-derived copy for a playable return.
+
+For a profile created by 0.3.0, **attest** accepts `--manifest <previously captured file-hashes.json>` alongside the original slot and kit. The private JSON object maps every selected filename to its SHA-256 from the independently retained accepted gameplay capture. The local files must match that manifest, and the source digest must match the last accepted version in Docker. If that evidence is unavailable, the legacy profile remains available for detached inspection.
 
 ### Automatic shared Black River campaign
 

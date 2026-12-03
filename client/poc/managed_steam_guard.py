@@ -7,9 +7,8 @@ import re
 import subprocess
 
 
-def _cloud_disabled(config):
-    """Read just the per-account Steam Cloud choice for app 1465360."""
-    target = ("userroamingconfigstore", "software", "valve", "steam", "apps", "1465360", "cloudenabled")
+def _app_values(config, store, name):
+    target = (store, "software", "valve", "steam", "apps", "1465360", name)
     stack, found = [], []
     pending = None
     text = config.read_text(encoding="utf-8-sig")
@@ -40,7 +39,22 @@ def _cloud_disabled(config):
             pending = None
     if pending is not None or stack:
         raise ValueError("Truncated Steam Cloud configuration")
-    return found == ["0"]
+    return found
+
+
+def _cloud_disabled(config):
+    return _app_values(config, "userroamingconfigstore", "cloudenabled") == ["0"]
+
+
+def require_launch_option(remote, game):
+    config = remote.parent.parent / "config/localconfig.vdf"
+    options = _app_values(config, "userlocalconfigstore", "launchoptions")
+    expected = f'"{game / "PickupWitness.exe"}" prepare-steam %command%'
+    # Valve escapes quotes and backslashes inside the VDF string.
+    decoded = [re.sub(r'\\(["\\\\])', r'\1', value) for value in options]
+    if len(decoded) != 1 or decoded[0].strip().casefold() != expected.casefold():
+        raise ValueError("Set SnowRunner's per-game Steam launch option to the installed PickupWitness.exe "
+                         "followed by prepare-steam %command%, then exit Steam.")
 
 
 def require_cloud_off(remote):

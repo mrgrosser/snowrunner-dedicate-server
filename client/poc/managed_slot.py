@@ -164,7 +164,10 @@ def _owner(folder):
     return hashlib.sha256(os.path.normcase(str(folder)).encode()).hexdigest()
 
 
-def launch_slot(remote):
+_UNSPECIFIED = object()
+
+
+def launch_slot(remote, *, ticket=_UNSPECIFIED):
     """Return the one fully mounted slot, or None. Block all partial transitions."""
     from managed_steam_guard import require_cloud_off
     remote = remote.resolve(strict=True)
@@ -174,14 +177,19 @@ def launch_slot(remote):
             path = _lease_path(remote, slot)
             if not os.path.lexists(path):
                 continue
-            if _read(path).get("phase") != "mounted":
+            lease = _read(path)
+            if lease.get("phase") != "mounted":
                 raise ValueError("Finish the interrupted slot transaction before launching")
+            if ticket is not _UNSPECIFIED and lease.get("ticket") != ticket:
+                raise ValueError("The active gameplay ticket differs from the mounted slot")
             active.append(slot)
     if len(active) > 1:
         raise ValueError("Restore other managed slots before launching")
     if active:
         require_cloud_off(remote)
         return active[0]
+    if ticket is not _UNSPECIFIED and ticket is not None:
+        raise ValueError("The active gameplay ticket has no mounted slot")
     return None
 
 
@@ -315,10 +323,12 @@ def _offline_guard(remote):
         yield
 
 
-def mount(vault, remote, slot, confirmation):
+def mount(vault, remote, slot, confirmation, *, ticket=None):
     """Temporarily materialize the managed campaign in its explicitly chosen slot."""
     if confirmation != f"MOUNT {slot}":
         raise ValueError(f"Explicit authorization requires MOUNT {slot}")
+    if ticket is not None and (not isinstance(ticket, str) or not re.fullmatch("[0-9a-f]{32}", ticket)):
+        raise ValueError("Invalid managed gameplay ticket")
     folder, remote = _scope(vault, remote, slot)
     with _lock(remote, slot), _offline_guard(remote):
         lease = _lease(folder, remote, slot)
@@ -330,9 +340,18 @@ def mount(vault, remote, slot, confirmation):
             _apply(folder, remote, slot, original, original)
             _level(folder / "working", slot)
             managed = _store(folder, folder / "working", slot)
+            if ticket is not None:
+                book = _read(folder / "canonical-sync.json")
+                approved = book.get("mount") or {}
+                if approved.get("ticket") != ticket or approved.get("manifest") != managed:
+                    raise ValueError("Managed files or gameplay ticket changed after server preparation")
             mtimes = {name:p.stat().st_mtime_ns for name,p in _files(remote,slot).items()}
             lease = dict(phase="mounting", owner=_owner(folder), managed=managed, original_mtimes=mtimes)
+            if ticket is not None:
+                lease["ticket"] = ticket
             _json(_lease_path(remote, slot), lease)
+        elif ticket != lease.get("ticket"):
+            raise ValueError("This slot was mounted with a different gameplay ticket")
         if lease["phase"] == "mounted":
             return
         if lease["phase"] != "mounting":
@@ -375,4 +394,7 @@ def restore(vault, remote, slot, confirmation):
             mtime = lease["original_mtimes"][name]
             if p.stat().st_mtime_ns != mtime:
                 os.utime(p, ns=(p.stat().st_atime_ns, mtime))
+        if lease["phase"] == "restoring" and lease.get("ticket") is not None:
+            receipt = {k: lease[k] for k in ("ticket", "managed", "captured")}
+            _json(folder / "canonical-gameplay.json", receipt)
         _lease_path(remote, slot).unlink()

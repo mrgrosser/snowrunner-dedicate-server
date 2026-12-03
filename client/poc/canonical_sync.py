@@ -5,7 +5,7 @@ import re
 import secrets
 from pathlib import Path
 
-from managed_slot import _json, _lock, _plain, _read, _stem, _write
+from managed_slot import _digest, _files, _json, _lock, _plain, _read, _stem, _write
 
 
 LEVEL = "level_us_01_01"
@@ -52,8 +52,21 @@ def _source(working, slot):
             or any(type(flags[k]) is not bool for k in TOWERS.intersection(flags)))):
         raise ValueError("Unsupported Black River watchpoint records")
     towers = sorted(k for k in TOWERS if flags and flags.get(k) is True)
+    manifest = {name: _digest(p) for name, p in _files(working, slot).items() if name != path.name}
+    # Bind every opaque, game-authored campaign field and selected slot sidecar.
+    # Only the three values the bridge can safely project are excluded here.
+    native = dict(value)
+    native["persistentProfileData"] = {k: v for k, v in value["persistentProfileData"].items()
+                                       if k not in ("rank", "money")}
+    if flags is not None:
+        native["watchPointsData"] = dict(value["watchPointsData"], data={
+            **maps, LEVEL: {k: v for k, v in flags.items() if k not in TOWERS}})
+    wrapper = dict(doc, **{path.stem: dict(doc[path.stem], SslValue=native)})
+    material = json.dumps(["canonical-native-template-v1", wrapper, manifest], sort_keys=True,
+                          separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
     source = dict(source_sha256=_sha(raw), level=value["lastLoadedLevel"], profile=profile,
-                  towers=towers, has_tower_table=flags is not None)
+                  towers=towers, has_tower_table=flags is not None, template_sha256=_sha(material),
+                  manifest={**manifest, path.name: _sha(raw)})
     return path, raw, doc, flags, source
 
 
@@ -91,7 +104,8 @@ def _projection(raw, doc, flags, source, slot, state):
 
 
 def _requests(action, source, current, base):
-    profile = dict(profile=source["profile"], source_sha256=source["source_sha256"])
+    profile = dict(profile=source["profile"], source_sha256=source["source_sha256"],
+                   template_sha256=source["template_sha256"])
     if action in ("seed", "import"):
         if current["profile"] is not None or (action == "seed") == current["initialized"]:
             raise ValueError("The requested enrollment import or world seed is already initialized or unavailable")
@@ -100,9 +114,14 @@ def _requests(action, source, current, base):
         return [dict(operation=action, **profile, **({"towers": source["towers"]} if action == "seed" else {}))]
     if not current["initialized"] or not current["profile"]:
         raise ValueError("Seed the campaign or import this enrollment before synchronizing")
+    if action == "attest":
+        if current.get("template_sha256") is not None or current["profile"] != source["profile"]:
+            raise ValueError("Legacy attestation requires the matching accepted profile with no template witness")
+        return [dict(operation="attest_template", source_sha256=source["source_sha256"],
+                     template_sha256=source["template_sha256"])]
     if current["profile"]["ownedTrucks"] != source["profile"]["ownedTrucks"]:
         raise ValueError("Truck ownership differs; cannot reconcile vehicles from counts")
-    if action == "pull":
+    if action in ("pull", "mount"):
         if base and source["profile"] not in (base["profile"], current["profile"]):
             raise ValueError("Working copy contains unpublished personal progression")
         if base and set(source["towers"]).difference(base["towers"], current["towers"]):
@@ -113,7 +132,8 @@ def _requests(action, source, current, base):
     if source["has_tower_table"] and not set(base["towers"]) <= set(source["towers"]):
         raise ValueError("A previously synchronized watchpoint regressed")
     requests = []
-    if source["profile"] != base["profile"] and source["profile"] != current["profile"]:
+    if (source["template_sha256"] != base.get("template_sha256")
+            or source["profile"] != base["profile"] and source["profile"] != current["profile"]):
         requests.append(dict(operation="profile", **profile))
     discoveries = sorted(set(source["towers"]).difference(base["towers"]))
     if discoveries:
@@ -129,8 +149,43 @@ def _retain(journal, raw):
         raise ValueError("Campaign recovery copy failed verification")
 
 
-def sync(working: Path, journal: Path, slot: int, action: str, world: str, exchange, *, enrollment=None):
-    if action not in ("seed", "import", "pull", "publish"):
+def _authorize_play(action, source, current, book, journal):
+    if action not in ("mount", "publish"):
+        return
+    witness = current.get("template_sha256")
+    if not isinstance(witness, str) or not re.fullmatch(r"[a-f0-9]{64}", witness):
+        raise ValueError("Missing verified native inventory template for gameplay")
+    if action == "mount":
+        if source["template_sha256"] != witness:
+            raise ValueError("Native inventory template differs; only detached inspection is available")
+        return
+    baseline = book["baseline"]
+    if baseline is None or not baseline.get("template_sha256"):
+        raise ValueError("A verified baseline is required for publication")
+    same_template = source["template_sha256"] == witness == baseline["template_sha256"]
+    if same_template and source["profile"] == baseline["profile"]:
+        return
+    if source["profile"] == baseline["profile"] and source["template_sha256"] == baseline["template_sha256"]:
+        raise ValueError("The server uses a newer inventory template; detached copy cannot publish")
+    # Only a lease that began with the canonical version may advance equipment
+    # and spendable progression together, including an equipment-only change.
+    mount = book.get("mount")
+    receipt_path = journal.parent / "canonical-gameplay.json"
+    if not mount or not receipt_path.is_file():
+        raise ValueError("Changed progression requires a verified gameplay restore receipt")
+    receipt = _read(receipt_path)
+    if (mount["profile_revision"] != baseline["profile_revision"]
+            or mount["template_sha256"] != baseline["template_sha256"]
+            or receipt.get("ticket") != mount["ticket"] or receipt.get("managed") != mount["manifest"]
+            or receipt.get("captured") != source["manifest"]):
+        raise ValueError("Gameplay restore receipt does not match this working copy and baseline")
+    # A competing personal transaction must be rejected by the service so it
+    # retains the conflicting input for diagnosis; no refreshed revision is used.
+
+
+def sync(working: Path, journal: Path, slot: int, action: str, world: str, exchange, *,
+         enrollment=None, trusted_manifest: Path | None = None):
+    if action not in ("seed", "import", "pull", "publish", "mount", "attest"):
         raise ValueError("Unknown campaign action")
     working = working.resolve(strict=True)
     if any(p.name.casefold() == "remote" and p.parent.name == "1465360" for p in (working, *working.parents)):
@@ -139,6 +194,10 @@ def sync(working: Path, journal: Path, slot: int, action: str, world: str, excha
         raise ValueError("Keep the journal outside the managed files")
     with _lock(working, slot):
         path, raw, doc, flags, source = _source(working, slot)
+        if action == "attest":
+            if (not trusted_manifest or trusted_manifest.resolve().is_relative_to(working)
+                    or not trusted_manifest.is_file() or _read(trusted_manifest) != source["manifest"]):
+                raise ValueError("Attestation requires an independently retained matching complete slot manifest")
         current = _state(exchange, world)
         scope = dict(working=str(working), slot=slot, world=world, enrollment=enrollment)
         book = _read(journal) if journal.exists() else dict(scope=scope, baseline=None, pending=None)
@@ -151,17 +210,21 @@ def sync(working: Path, journal: Path, slot: int, action: str, world: str, excha
             raise ValueError("Canonical history precedes this working copy; verify server recovery")
         pending = book["pending"]
         if pending is None:
+            _authorize_play(action, source, current, book, journal)
             entries = _requests(action, source, current, baseline)
             reference = baseline if action == "publish" else current
             for entry in entries:
                 entry.update(world=world, transaction_id=secrets.token_hex(16),
                              expected_revision=reference["revision"],
                              expected_profile_revision=reference["profile_revision"])
-            pending = dict(action=action, before=source["source_sha256"], requests=entries)
+            pending = dict(action=action, before=source["source_sha256"], template=source["template_sha256"],
+                           requests=entries)
             book["pending"] = pending
             _json(journal, book)
         if pending["action"] != action:
             raise ValueError("Resume the pending campaign action first")
+        if pending.get("template") != source["template_sha256"]:
+            raise ValueError("Slot template changed or this pending action predates inventory verification")
         if "after" not in pending:
             if source["source_sha256"] != pending["before"]:
                 raise ValueError("Working copy changed during synchronization")
@@ -179,9 +242,14 @@ def sync(working: Path, journal: Path, slot: int, action: str, world: str, excha
                     raise ValueError("Unexpected transaction acknowledgement")
             if pending["requests"]:
                 current = _state(exchange, world)
+            if action in ("attest", "mount", "publish") and current.get("template_sha256") != source["template_sha256"]:
+                _retain(journal, raw)
+                book["pending"] = None
+                _json(journal, book)
+                raise ValueError("Server inventory changed concurrently; local gameplay retained")
             updated = _projection(raw, doc, flags, source, slot, current)
             original_manifest = working.parent / "original.json"
-            if (action == "pull" and book["baseline"] is None and updated != raw and original_manifest.is_file()
+            if (action in ("pull", "mount") and book["baseline"] is None and updated != raw and original_manifest.is_file()
                     and _read(original_manifest).get(path.name) != _sha(raw)):
                 _retain(journal, raw)
                 book["pending"] = None
@@ -202,6 +270,17 @@ def sync(working: Path, journal: Path, slot: int, action: str, world: str, excha
             _write(path, updated)
         if _sha(path.read_bytes()) != pending["after"]:
             raise ValueError("Working copy verification failed")
+        if action == "mount":
+            checked = inspect_source(working, slot)
+            if (current["profile_revision"] != state["profile_revision"]
+                    or checked["template_sha256"] != current.get("template_sha256")):
+                book["pending"] = None
+                _json(journal, book)
+                raise ValueError("Canonical inventory changed during mount preparation; retry")
+            book["mount"] = dict(ticket=secrets.token_hex(16), manifest=checked["manifest"],
+                                 profile_revision=state["profile_revision"], template_sha256=checked["template_sha256"])
+        elif action in ("seed", "import", "attest", "publish"):
+            book.pop("mount", None)
         book.update(baseline=state, pending=None)
         _json(journal, book)
-        return state
+        return dict(state, mount_ticket=book["mount"]["ticket"]) if action == "mount" else state

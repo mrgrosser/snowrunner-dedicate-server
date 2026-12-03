@@ -1,6 +1,8 @@
 """Round-trip generated CompleteSave files through the real SQLite campaign operations."""
 import hashlib
 import json
+from contextlib import nullcontext
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -12,11 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / name) for name in ("client/poc", "tools", "server")]
 import canonical_sync as bridge
 import canonical_campaign as api
+import managed_slot
 
 
 class SyncTest(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        parent = tempfile.gettempdir()
+        if os.name == "nt" and not parent.startswith("\\\\?\\"):
+            parent = "\\\\?\\" + parent
+        tmp = tempfile.TemporaryDirectory(dir=parent)
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.db = sqlite3.connect(":memory:")
@@ -63,19 +69,29 @@ class SyncTest(unittest.TestCase):
             error.status = 409
             raise
 
-    def sync(self, action, exchange=None):
+    def sync(self, action, exchange=None, **options):
         return bridge.sync(self.work, self.journal, 1, action, "test", exchange or self.exchange,
-                           enrollment=self.owner)
+                           enrollment=self.owner, **options)
+
+    def restored(self):
+        # Simulate the evidence emitted by the separately tested native-slot
+        # mount/restore. The client has no authority to infer a return receipt.
+        mount = json.loads(self.journal.read_bytes())["mount"]
+        captured = bridge.inspect_source(self.work, 1)["manifest"]
+        (self.journal.parent / "canonical-gameplay.json").write_text(json.dumps(
+            dict(ticket=mount["ticket"], managed=mount["manifest"], captured=captured)))
 
     def test_seed_publish_rebuild_and_preserve_unknowns(self):
         original = self.path.read_bytes()
         seeded = self.sync("seed")
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual(seeded["towers"], ["US_01_01_W1"])
+        self.sync("mount")
         save = self.read()
         save["persistentProfileData"]["money"] += 20
         save["watchPointsData"]["data"][bridge.LEVEL]["US_01_01_W3"] = True
         self.write(save)
+        self.restored()
         result = self.sync("publish")
         self.assertEqual(result["profile"]["money"], 120)
         self.assertIn("US_01_01_W3", result["towers"])
@@ -147,19 +163,124 @@ class SyncTest(unittest.TestCase):
             self.sync("pull", lambda *args: dict(old, towers=[]))
         self.assertEqual(self.path.read_bytes(), original)
 
+    def test_strict_template_prevents_reselling_detached_accessory(self):
+        sidecar = self.work / "sts_level_us_01_01.cfg"
+        sidecar.write_bytes(b"original deployed equipment")
+        start = self.path.read_bytes()
+        seeded = self.sync("seed")
+        mounted = self.sync("mount")
+        self.assertRegex(mounted["mount_ticket"], r"^[a-f0-9]{32}$")
+        save = self.read()
+        del save["persistentProfileData"]["trucksInWarehouse"][0]["accessory"]
+        save["persistentProfileData"]["money"] += 30
+        self.write(save)
+        sidecar.write_bytes(b"gameplay after accessory sale")
+        with self.assertRaisesRegex(ValueError, "restore receipt"):
+            self.sync("publish")
+        self.restored()
+        updated = self.sync("publish")
+        self.assertEqual(updated["profile"]["money"], 130)
+        self.assertNotEqual(seeded["template_sha256"], updated["template_sha256"])
+        self.assertEqual(self.sync("mount")["profile"]["money"], 130)
+        sold = self.path.read_bytes()
+        self.make_slot("pre-sale", bridge.LEVEL, 100)
+        self.path.write_bytes(start)
+        target = self.work / sidecar.name
+        target.write_bytes(b"original deployed equipment")
+        self.sync("pull")
+        self.assertEqual(self.read()["persistentProfileData"]["money"], 130)
+        for action in ("mount", "publish"):
+            with self.assertRaises(ValueError):
+                self.sync(action)
+        self.path.write_bytes(sold)
+        with self.assertRaisesRegex(ValueError, "template differs"):
+            self.sync("mount")
+        target.write_bytes(sidecar.read_bytes())
+        self.assertEqual(self.sync("mount")["profile"]["money"], 130)
+
+    def test_missing_witness_and_mismatched_play_receipt_fail_closed(self):
+        self.sync("seed")
+        checked = self.exchange("campaign/state", {"world":"test"})
+        for action in ("publish", "mount"):
+            with self.assertRaisesRegex(ValueError, "Missing verified"):
+                self.sync(action, lambda *args: dict(checked, template_sha256=None))
+        self.sync("mount")
+        self.restored()
+        save = self.read()
+        save["persistentProfileData"]["trucksInWarehouse"].clear()
+        self.write(save)
+        with self.assertRaisesRegex(ValueError, "receipt does not match"):
+            self.sync("publish")
+        self.restored()
+        inventory_only = self.sync("publish")
+        self.assertEqual(inventory_only["profile"], checked["profile"])
+        self.assertGreater(inventory_only["profile_revision"], checked["profile_revision"])
+
+    def test_slot_lease_receipt_authorizes_sale_after_restore(self):
+        remote = self.root / "1465360" / "remote"
+        remote.mkdir(parents=True)
+        personal = self.path.read_bytes()
+        selected = remote / self.path.name
+        selected.write_bytes(personal)
+        vault = self.root / "vault"
+        self.work = managed_slot.import_slot(vault, remote, 1)
+        self.path = self.work / selected.name
+        self.journal = self.work.parent / "canonical-sync.json"
+        self.sync("seed")
+        approved = self.sync("mount")
+        with patch.object(managed_slot, "_offline_guard", side_effect=lambda _: nullcontext()):
+            managed_slot.mount(vault, remote, 1, "MOUNT 1", ticket=approved["mount_ticket"])
+            doc = json.loads(selected.read_bytes().rstrip(b"\0"))
+            profile = doc["CompleteSave"]["SslValue"]["persistentProfileData"]
+            profile["money"] += 30
+            profile["trucksInWarehouse"][0].pop("accessory")
+            selected.write_bytes(json.dumps(doc).encode() + b"\0\0")
+            managed_slot.restore(vault, remote, 1, "RESTORE 1")
+        self.assertEqual(selected.read_bytes(), personal)
+        self.assertEqual(self.sync("publish")["profile"]["money"], 130)
+        self.assertEqual(self.sync("mount")["profile"]["money"], 130)
+
+    def test_legacy_attestation_requires_full_independent_manifest_and_accepted_source(self):
+        sidecar = self.work / "sts_level_us_01_01.cfg"
+        sidecar.write_bytes(b"private fixture")
+        original = self.path.read_bytes()
+        source = bridge.inspect_source(self.work, 1)
+        self.exchange("campaign/commit", dict(world="test", operation="seed",
+            expected_revision=1, expected_profile_revision=0, transaction_id="0"*32,
+            profile=source["profile"], towers=source["towers"], source_sha256=source["source_sha256"]))
+        proof = self.root / "retained-slot-manifest.json"
+        for evidence in ({}, {self.path.name: source["source_sha256"]}):
+            proof.write_text(json.dumps(evidence))
+            with self.assertRaisesRegex(ValueError, "independently retained"):
+                self.sync("attest", trusted_manifest=proof)
+        self.path.write_bytes(original + b"\0")
+        proof.write_text(json.dumps(bridge.inspect_source(self.work, 1)["manifest"]))
+        with self.assertRaisesRegex(ValueError, "source"):
+            self.sync("attest", trusted_manifest=proof)
+        self.path.write_bytes(original)
+        proof.write_text(json.dumps(source["manifest"]))
+        with self.assertRaisesRegex(ValueError, "Missing verified"):
+            self.sync("mount")
+        confirmed = self.sync("attest", trusted_manifest=proof)
+        self.assertEqual(confirmed["template_sha256"], source["template_sha256"])
+        self.assertEqual(self.sync("mount")["profile"], source["profile"])
+
     def test_diverging_progress_and_vehicle_identity(self):
         self.sync("seed")
+        self.sync("mount")
         independent = self.work, self.path, self.journal
         self.make_slot("second-device", bridge.LEVEL, 100)
-        self.sync("pull")
+        self.sync("mount")
         save = self.read()
         save["persistentProfileData"]["money"] = 200
         self.write(save)
+        self.restored()
         self.sync("publish")
         self.work, self.path, self.journal = independent
         save = self.read()
         save["persistentProfileData"]["money"] = 101
         self.write(save)
+        self.restored()
         original = self.path.read_bytes()
         with self.assertRaisesRegex(ValueError, "unpublished"):
             self.sync("pull")

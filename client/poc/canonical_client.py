@@ -7,6 +7,7 @@ import re
 
 from auto_lifecycle import catalog, exclude_game
 from managed_slot import edit_working, import_slot, launch_slot, mount, restore, scan, status
+from managed_steam_guard import require_launch_option
 from manager import (VERSION, configure, digest, enable_steam_start, replace, request,
                      settings, shared_invitation, validated, verify_game)
 import world_connection
@@ -40,8 +41,10 @@ def active(home):
     if not path.exists():
         return None
     data = json.loads(path.read_bytes())
-    if (not isinstance(data, dict) or set(data) != {"scope", "remote", "slot"}
+    required = {"scope", "remote", "slot"}
+    if (not isinstance(data, dict) or set(data) not in (required, required | {"ticket"})
             or not re.fullmatch("[a-f0-9]{64}", data["scope"])
+            or ("ticket" in data and not re.fullmatch("[a-f0-9]{32}", data["ticket"]))
             or type(data["slot"]) != int or not 1 <= data["slot"] <= 4):
         raise ValueError("Invalid managed campaign recovery record")
     return data
@@ -51,10 +54,10 @@ def launch_scope(home):
     """Return the native runtime scope only for a fully mounted, matching account lease."""
     record = active(home)
     remote = world_connection.remote_folder(None, require_active=True)
-    slot = launch_slot(remote)
+    slot = launch_slot(remote, ticket=record["ticket"]) if record and record.get("ticket") else launch_slot(remote)
     if record is None and slot is None:
         return None
-    if (not record or slot != record["slot"] or remote != Path(record["remote"])
+    if (not record or not record.get("ticket") or slot != record["slot"] or remote != Path(record["remote"])
             or status(home / "canonical" / record["scope"], remote, slot) != "mounted"):
         raise ValueError("Managed slot needs recovery. Exit Steam and run canonical restore for the selected slot.")
     return record["scope"]
@@ -66,6 +69,8 @@ def run(args, home):
     home.mkdir(parents=True, exist_ok=True)
     with manager_lock(home):
         op, slot = args.operation, args.slot
+        if (op == "attest") != bool(getattr(args, "manifest", None)):
+            raise ValueError("Use attest with --manifest and the retained hashes from the accepted gameplay capture.")
         pending = active(home)
         if op == "restore":
             if not pending or pending["slot"] != slot:
@@ -96,7 +101,7 @@ def run(args, home):
             print(f"Slot {slot}  {status(root, remote, slot)}")
             return
         record = dict(scope=root.name, slot=slot, remote=str(remote))
-        if pending and (pending != record or op != "mount"):
+        if pending and (any(pending[k] != v for k, v in record.items()) or op != "mount"):
             raise ValueError(f"Restore managed slot {pending['slot']} before continuing.")
         if op == "copy":
             game = verify_game(Path(json.loads((home / "install.json").read_bytes())["game"]))
@@ -110,12 +115,17 @@ def run(args, home):
         runtime = root / "runtime"
         if op == "mount" and args.confirm != f"MOUNT {slot}":
             raise ValueError(f"Temporarily replacing this slot requires --confirm \"MOUNT {slot}\".")
+        if op == "mount":
+            install = json.loads((home / "install.json").read_bytes())
+            if install["version"] != VERSION:
+                raise ValueError("Install this version of the client before mounting a personal campaign.")
+            require_launch_option(remote, Path(install["game"]))
         if op == "mount" and pending:
-            mount(root, remote, slot, args.confirm)
+            if not pending.get("ticket"):
+                raise ValueError("Restore the earlier working copy before mounting with this version.")
+            mount(root, remote, slot, args.confirm, ticket=pending["ticket"])
             print(f"Managed slot {slot} mounted. Keep Steam Cloud disabled.")
             return
-        if op == "mount" and json.loads((home / "install.json").read_bytes())["version"] != VERSION:
-            raise ValueError("Install this version of the client before mounting a personal campaign.")
         if op in ("import", "seed") and args.kit:
             catalog(runtime, cfg, shared_invitation(args.kit))
 
@@ -127,14 +137,16 @@ def run(args, home):
 
         with edit_working(root, remote, slot) as working:
             owner = hmac.digest(bytes.fromhex(cfg["key"]), b"canonical-working-copy-owner-v1", "sha256").hex()
-            state = sync(working, working.parent / "canonical-sync.json", slot,
-                         "pull" if op == "mount" else op, cfg["world"], exchange, enrollment=owner)
+            proof = {"trusted_manifest": args.manifest} if op == "attest" else {}
+            state = sync(working, working.parent / "canonical-sync.json", slot, op,
+                         cfg["world"], exchange, enrollment=owner, **proof)
             if op == "mount" and inspect_source(working, slot)["level"] != "level_us_01_01":
                 raise ValueError("Gameplay mounting requires a verified Black River working campaign.")
         if op == "mount":
             enable_steam_start(runtime, cfg)
+            record["ticket"] = state["mount_ticket"]
             replace(home / "canonical-active.json", json.dumps(record).encode())
-            mount(root, remote, slot, args.confirm)
+            mount(root, remote, slot, args.confirm, ticket=record["ticket"])
             print(f"Managed slot {slot} mounted. Keep Steam Cloud disabled. Use Steam Play and Load Game, slot {slot}.")
         else:
             print(f"World revision {state['revision']}, personal revision {state['profile_revision']}.")

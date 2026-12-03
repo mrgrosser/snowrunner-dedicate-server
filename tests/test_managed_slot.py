@@ -201,3 +201,47 @@ class ManagedSlotTest(unittest.TestCase):
         slot_io._json(slot_io._lease_path(self.remote, 2), {"phase":"restoring"})
         with self.assertRaisesRegex(ValueError, "interrupted"):
             slot_io.launch_slot(self.remote)
+
+    def test_ticketed_gameplay_receipt_and_cancel(self):
+        args = self.vault, self.remote, 2
+        work = slot_io.import_slot(*args)
+        receipt = work.parent / "canonical-gameplay.json"
+        for bad in ("", "z"*32, 1):
+            with self.assertRaisesRegex(ValueError, "ticket"):
+                slot_io.mount(*args,"MOUNT 2",ticket=bad)
+        (work/filename(2)).write_bytes(campaign(2,701))
+        ticket = "ab"*16
+        book = work.parent / "canonical-sync.json"
+        for approved in (dict(ticket="cd"*16,manifest=slot_io._hashes(work,2)),
+                         dict(ticket=ticket,manifest={})):
+            slot_io._json(book, {"mount":approved})
+            with self.assertRaisesRegex(ValueError,"server preparation"):
+                slot_io.mount(*args,"MOUNT 2",ticket=ticket)
+            self.assertEqual(slot_io.status(*args),"detached")
+        slot_io._json(book,{"mount":dict(ticket=ticket,manifest=slot_io._hashes(work,2))})
+        with patch.object(slot_io,"_apply",side_effect=[None,OSError("interrupted")]),self.assertRaises(OSError):
+            slot_io.mount(*args,"MOUNT 2",ticket=ticket)
+        slot_io.restore(*args,"RESTORE 2")
+        self.assertFalse(receipt.exists())
+        slot_io.mount(*args,"MOUNT 2",ticket=ticket)
+        with self.assertRaisesRegex(ValueError,"active gameplay ticket"):
+            slot_io.launch_slot(self.remote,ticket="cd"*16)
+        for wrong in (None, "cd"*16):
+            with self.assertRaisesRegex(ValueError, "different gameplay ticket"):
+                slot_io.mount(*args,"MOUNT 2",ticket=wrong)
+        original_mounted = slot_io._hashes(self.remote,2)
+        (self.remote/filename(2)).write_bytes(campaign(2,4900))
+        captured = slot_io._hashes(self.remote,2)
+        store = slot_io._json
+        def interrupt(path,data):
+            if path == receipt:
+                raise OSError("crash immediately before receipt")
+            store(path,data)
+        with patch.object(slot_io,"_json",side_effect=interrupt),self.assertRaises(OSError):
+            slot_io.restore(*args,"RESTORE 2")
+        self.assertEqual(slot_io.status(*args),"restoring")
+        self.assertFalse(receipt.exists())
+        slot_io.restore(*args,"RESTORE 2")
+        self.assertEqual(contents(self.remote),self.before)
+        self.assertEqual(json.loads(receipt.read_bytes()),
+                         dict(ticket=ticket,managed=original_mounted,captured=captured))
