@@ -21,9 +21,20 @@ chassis to the two saved identities. The development player controlled the
 pickup by the garage doors. The gaming player's chassis was 0.592 m from its
 published checkpoint. The two saved positions were 47.86 m apart. The
 development client also produced a current receipt for its own pickup. The
-garage-facing camera showed the local pickup. Visual confirmation of the
-garage-door pickup from the gaming PC is pending. This trial did not exercise
-simultaneous driving.
+garage-facing camera showed the local pickup.
+
+**SHARED-2 passed for the two stock CK1500s in Black River.** After the
+development player exited, the gaming player returned and supplied two retail
+screenshots. The first showed the second pickup across the yard. The closer
+view showed it parked beside the KEEP CLEAR garage doors, with the gaming
+player's pickup in the foreground. During that return the server received an
+authenticated Black River position and the driver's vehicle ID matched the
+gaming player's existing owner record. The registry contained two distinct
+vehicle IDs and listed the development player offline with a revision 1 parked
+descriptor. At the time of the check the gaming player's revision 2 parked
+record was marked stale. A new parking position requires a fresh checkpoint.
+The screenshots and live binding cover the return visit. Simultaneous driving
+remains untested.
 
 **December 3, automatic shared campaign candidate 0.2.12.** On Steam build
 26218478 the development player entered the project code, loaded the reserved
