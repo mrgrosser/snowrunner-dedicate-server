@@ -36,7 +36,9 @@ verified after deployment. An initial upgrade selected the lab's alternate
 configuration volume and the client correctly rejected its certificate.
 Reattaching the matching LAN volume restored access. The upgrade helper now
 preserves the configuration volume on an existing persistence lab. Other
-running containers retained their identities. After the trial the development
+running containers retained their identities. The corrected deployment at
+`9700590` retained both original volumes, the pinned certificate and both
+vehicle-to-owner assignments. After the trial the development
 PC's original client, profile and reserved save files were restored and verified.
 
 The tested envelope preserves a 4,468-byte game-authored record, 131 auxiliary

@@ -21,6 +21,8 @@ separate deserialization diagnostics for descriptors, physics, wheels, decals
 and attachments. These checks establish neither binary interchangeability
 between a transition buffer and a map record nor an API for submitting a Docker
 record directly to the running engine. The tested adapter uses the map format.
+The private REA build-identification record is
+`ev_4951b2654de5d536d2bb8e40a3f1ad311eb42d3e977fc861e26061dc13a2e296`.
 
 The 0.2.9 installed client now reads the enrollment inventory at title admission and consumes the assigned map snapshot after witnessing its own truck. In the licensed return trial, SnowRunner's ordinary loader reconstructed the local campaign's parked CK1500. The extension matched its saved anchor and the live chassis to the server's record. A second enrollment received the offline descriptor. To extend this to other players, a native multiplayer or supported loading interface must associate a remote persistent ID with a game-owned entity that the receiving campaign can display. The observed local save loader covers a truck already present in that campaign.
 
