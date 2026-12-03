@@ -78,6 +78,42 @@ class WorldAPITest(unittest.TestCase):
         return dict(world="second", operation=op, transaction_id=secrets.token_hex(16),
                     expected_revision=state["revision"], expected_profile_revision=state["profile_revision"], **payload)
 
+    def test_legacy_inventory_template_requires_exact_latest_source_and_revision(self):
+        self.campaign_invite("driver")
+        self.campaign_invite("reader")
+        read = lambda: self.request("/campaign/state",{"world":"second"})
+        post = lambda body, status=200: self.request("/campaign/commit",body,status=status)
+        canonical_campaign.approve_seed(self.runtime,"second","driver","a"*64)
+        profile = dict(rank=2,money=0,ownedTrucks={"chevrolet_ck1500":1})
+        first = post(self.campaign_write("seed",read(),profile=profile,source_sha256="a"*64,towers=[]))
+        sale = dict(profile,money=4900)
+        # A pre-migration client reports only the supported personal values.
+        accepted = post(self.campaign_write("profile",first,profile=sale,source_sha256="c"*64))
+        self.assertIsNone(accepted["template_sha256"])
+        # Recreate the previously released on-disk shape and migrate on restart.
+        self.runtime.db.execute("ALTER TABLE campaign_profiles DROP COLUMN template_sha256")
+        self.runtime.db.commit()
+        self.stop()
+        self.start()
+        self.assertEqual(read(),{k:v for k,v in accepted.items() if k!="transaction_id"})
+        attest = self.campaign_write("attest_template",read(),source_sha256="c"*64,template_sha256="d"*64)
+        for invalid in [dict(source_sha256="a"*64),dict(expected_profile_revision=1),
+                        dict(expected_revision=first["revision"]+1)]:
+            post(dict(attest,transaction_id=secrets.token_hex(16),**invalid),409)
+        post(dict(attest,template_sha256="invalid"),400)
+        self.request("/campaign/commit",attest,player="reader",status=409)
+        stamped = post(attest)
+        self.assertEqual(post(attest),stamped)
+        self.assertEqual((stamped["profile"],stamped["revision"],stamped["profile_revision"],
+                          stamped["template_sha256"]),(sale,accepted["revision"],3,"d"*64))
+        post(self.campaign_write("profile",stamped,profile=profile,source_sha256="a"*64),409)
+        post(self.campaign_write("attest_template",stamped,source_sha256="c"*64,template_sha256="e"*64),409)
+        discovered = post(self.campaign_write("discover",stamped,towers=["US_01_01_W4"]))
+        self.assertEqual(discovered["template_sha256"],"d"*64)
+        equipment = post(self.campaign_write("profile",discovered,profile=sale,source_sha256="e"*64,
+                                              template_sha256="f"*64))
+        self.assertEqual((equipment["profile_revision"],equipment["template_sha256"]),(4,"f"*64))
+
     def test_canonical_seed_authority_scope_legacy_and_restart(self):
         from checkpoint import discover
         w = {"world":"second"}
