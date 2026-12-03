@@ -1,5 +1,19 @@
 # Persistent multiplayer world
 
+**December 3, simultaneous driving trial (SHARED-4).** Both licensed players
+loaded Black River at the same time. Docker matched each active vehicle to its
+own enrolled driver. On the development PC, a signed position update placed
+the gaming pickup 24.31 m from its starting point. Two surveys of the retail
+game each found 25 physical chassis. The nearest chassis other than the local
+driver was over 60 m from the gaming player's reported position in both checks.
+The development driver then backed away from the KEEP CLEAR doors and parked
+12.73 m from the starting position. The installed client selects offline
+parked pickups during Steam preparation. Its live receiver records peer
+positions. In the operator's side-by-side views, the development truck backed
+up to the cable spools while its parked copy stayed by the garage doors on the
+gaming PC. The gaming player's truck never appeared on the development PC.
+Neither player saw the other's live movement. SHARED-4 failed this trial.
+
 **December 3, two-PC parking trial with gaming client 0.2.14.** The gaming
 PC's retail Load Game screen showed three campaigns and a blank fourth card,
 although the registered Steam directory contained slot 4 files. After creating

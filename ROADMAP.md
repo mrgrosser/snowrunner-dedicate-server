@@ -7,7 +7,7 @@
 | SHARED-1 | One retail client loads its own pickup and another owner's stationary pickup at their saved positions. The receiver retains control and reconnects without duplication. | Passed with two genuine CK1500 records in the prepared Black River campaign on 0.2.11. |
 | SHARED-2 | Two licensed PCs each park their own truck and see the other's parked truck on return. | Passed in Black River with two stock CK1500s. The development PC matched both physical chassis. The gaming PC saw the offline pickup beside the garage doors and retained its own registered truck. |
 | SHARED-3 | The offline owner returns and takes control of their existing truck without duplicating either vehicle. | Open. |
-| SHARED-4 | Two connected players independently drive and see updates to both native vehicles. | Open. |
+| SHARED-4 | Two connected players independently drive and see updates to both native vehicles. | Failed the two-PC trial. The gaming PC showed the development pickup stationary at its saved spot. The development PC received the gaming pickup's changing position, but the truck never appeared. |
 | SHARED-5 | Both players leave, Docker restarts and the returning players recover the same shared world. | Open. The earlier single-owner restart is a separate result. |
 
 ## Bring an existing campaign
