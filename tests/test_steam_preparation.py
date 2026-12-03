@@ -110,7 +110,7 @@ class SetupSteamTest(unittest.TestCase):
         self.assertEqual(cwd, Path.cwd())
         return subprocess.CompletedProcess(command, 23)
 
-    def setup_client(self, code=None):
+    def setup_client(self, code=None, answers=None):
         flags = Namespace(action="setup", game_bin=self.game, choose_launch=True, persistent_slot=True,
                           pickup_permit=None, enable_pickup=False)
         stage = manager.stage_world
@@ -120,12 +120,78 @@ class SetupSteamTest(unittest.TestCase):
         stdout = io.StringIO()
         with (patch.object(manager, "stage_world", side_effect=checked_stage),
               patch.object(sys, "stdin", io.StringIO((code or self.code) + "\n")),
-              patch("builtins.input", side_effect=["Y", "3"]), redirect_stdout(stdout)):
+              patch("builtins.input", side_effect=answers or ["Y", "3"]), redirect_stdout(stdout)):
             manager.run(flags)
         return stdout.getvalue()
 
     def prepare(self):
         return lifecycle.prepare_and_launch(self.home, [str(self.exe), "-fixture"])
+
+    def test_slot_four_with_campaign_shows_reason_and_accepts_another_slot(self):
+        names = ["CompleteSave3.cfg", "3_fog_level_us_01_01.cfg", "3_sts_level_us_01_01.cfg"]
+        for name in names:
+            (self.remote / name).write_bytes(b"existing data")
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["4", "3"]), redirect_stdout(output):
+            self.assertEqual(manager.choose_setup_slot(self.remote), (3, None))
+        self.assertIn("Slot 3: available", output.getvalue())
+        self.assertIn("Slot 4: campaign file present", output.getvalue())
+        for name in names:
+            self.assertIn(name, output.getvalue())
+            self.assertEqual((self.remote / name).read_bytes(), b"existing data")
+        with self.assertRaises(ValueError):
+            manager.stage_world(self.remote, b"{}", 4)
+
+    def test_orphaned_map_blocks_slot_and_no_free_slot_does_not_prompt(self):
+        for name in ("CompleteSave1.cfg", "CompleteSave2.cfg", "3_unknown.cfg"):
+            (self.remote / name).write_bytes(b"existing data")
+        output = io.StringIO()
+        with (patch("builtins.input") as prompt, redirect_stdout(output),
+              self.assertRaisesRegex(ValueError, "No unused slot")):
+            manager.choose_setup_slot(self.remote)
+        prompt.assert_not_called()
+        self.assertIn("Slot 4: slot files present without a campaign", output.getvalue())
+
+    def test_slot_four_backup_and_staging(self):
+        other = {name: b"personal campaign" for name in ("CompleteSave1.cfg", "CompleteSave2.cfg")}
+        old = {name: b"prior slot four " + name.encode() for name in
+               ("CompleteSave3.cfg", "3_fog_level_us_01_01.cfg", "3_sts_level_us_01_01.cfg")}
+        for name, data in (old | other).items():
+            (self.remote / name).write_bytes(data)
+        output = self.setup_client(answers=["Y", "BACK UP 4"])
+        self.assertIn("Verified backup", output)
+        backup, = (self.home / "backups").glob("slot-4-*")
+        for name in old:
+            self.assertEqual((backup / name).read_bytes(), old[name])
+        for name in other:
+            self.assertEqual((self.remote / name).read_bytes(), other[name])
+        self.assertEqual(json.loads((self.remote / "CompleteSave3.cfg").read_bytes())["CompleteSave3"]["SslValue"]["saveId"], 4)
+        self.assertEqual(json.loads((self.home / "disposable.json").read_bytes())["slot"], 4)
+
+    def test_slot_four_change_and_failed_staging_preserve_original(self):
+        file = self.remote / "CompleteSave3.cfg"
+        file.write_bytes(b"original")
+        expected = {file.name: manager.digest(file)}
+        file.write_bytes(b"another version")
+        with self.assertRaisesRegex(ValueError, "changed since selection"):
+            manager.stage_recovered_slot(self.home, self.remote, b"{}", expected)
+        self.assertEqual(file.read_bytes(), b"another version")
+        file.write_bytes(b"original")
+        with patch.object(manager, "stage_world", side_effect=ValueError("cannot stage")), self.assertRaisesRegex(ValueError, "cannot stage"):
+            manager.stage_recovered_slot(self.home, self.remote, b"{}", expected)
+        self.assertEqual(file.read_bytes(), b"original")
+
+    def test_steam_account_lookup_does_not_borrow_another_players_saves(self):
+        steam = self.root / "Steam"
+        for account in (10, 20):
+            path = steam / "userdata" / str(account) / "1465360/remote"
+            path.mkdir(parents=True)
+            (path / "CompleteSave.cfg").write_bytes(b"test")
+        self.assertEqual(world_connection.steam_save_folder(steam, 20), path)
+        with self.assertRaisesRegex(ValueError, "signed-in Steam account"):
+            world_connection.steam_save_folder(steam, 30)
+        with self.assertRaisesRegex(ValueError, "Sign in"):
+            world_connection.steam_save_folder(steam, None)
 
     def test_bundled_invitation_does_not_consume_an_answer(self):
         (self.kit / "INVITATION.txt").write_text(self.code.lower() + "\n", encoding="utf-8-sig")

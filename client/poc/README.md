@@ -1,11 +1,16 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.13
+# SnowRunner Dedicated Server experimental Windows client 0.2.14
 
 ### Automatic shared Black River campaign
 
 The private Player B ZIP contains an enrollment and its invitation. On the
 enrolled gaming PC, extract the entire ZIP, close SnowRunner and run
 **Setup.cmd**. Setup reads **INVITATION.txt** automatically. Choose **Y** and select
-an empty slot 2–4 if prompted. Keep this slot number. In Steam, open
+a slot that Setup lists as available. If a slot looks empty in Load Game,
+Setup shows the filenames it found for that slot. When slot 4 is visually empty
+but contains recognized campaign or map files, you can explicitly type
+**BACK UP 4** to archive those files and designate slot 4 for this world. Setup
+checks the signed-in Steam account and prints the verified backup location
+before staging the replacement. Press Enter to cancel. Keep the selected slot number. In Steam, open
 **SnowRunner → Properties → General → Launch Options** and paste the exact
 line Setup prints. Preserve any existing launch option before replacing it.
 

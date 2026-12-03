@@ -11,11 +11,19 @@ import tempfile
 import uuid
 
 
+def slot_files(remote, slot):
+    if slot not in (2, 3, 4):
+        raise ValueError("Choose slot 2, 3 or 4.")
+    index = slot - 1
+    campaign = remote / f"CompleteSave{index}.cfg"
+    return ([campaign] if os.path.lexists(campaign) else []) + sorted(remote.glob(f"{index}_*"))
+
+
 def install(remote, payload, slot):
     index = slot - 1
     name = f"CompleteSave{index}" if index else "CompleteSave"
     prefix = f"{index}_" if index else ""
-    if slot not in (2, 3, 4) or (remote / (name + ".cfg")).exists() or any(remote.glob(prefix + "*")):
+    if slot_files(remote, slot):
         raise ValueError("The selected destination must be a completely unused slot (2, 3 or 4)")
     sources = sorted(remote.glob("CompleteSave*.cfg"))
     if not sources:

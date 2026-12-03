@@ -8,14 +8,16 @@ import hmac
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from join_world import install as stage_world
+from join_world import install as stage_world, slot_files
 
-VERSION = "0.2.13"
+VERSION = "0.2.14"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -234,6 +236,97 @@ class ServiceError(ValueError):
         super().__init__(message)
 
 
+def choose_setup_slot(remote):
+    available = []
+    fourth = []
+    for slot in (2, 3, 4):
+        files = slot_files(remote, slot)
+        if files:
+            if slot == 4:
+                fourth = files
+            campaign = f"CompleteSave{slot-1}.cfg"
+            label = "campaign file present" if files[0].name == campaign else "slot files present without a campaign"
+            print(f"Slot {slot}: {label} ({', '.join(p.name for p in files[:3])}"
+                  + (f", plus {len(files)-3} more" if len(files) > 3 else "") + ")")
+        else:
+            available.append(str(slot))
+            print(f"Slot {slot}: available")
+    can_archive = bool(fourth) and all(re.fullmatch(r"CompleteSave3\.cfg|3_(?:fog|sts)_level_[a-zA-Z0-9_]+\.cfg", p.name)
+                                       and p.is_file() and not p.is_symlink() for p in fourth)
+    if not available and not can_archive:
+        raise ValueError("No unused slot in this Steam save folder. If Load Game shows an empty slot, "
+                         "report its slot line above. Existing files have been preserved.")
+    choices = ", ".join(available)
+    if can_archive:
+        print("Slot 4 files to back up:")
+        fourth_hashes = {}
+        for p in fourth:
+            fourth_hashes[p.name] = digest(p)
+            print(f"  {p.name} ({p.stat().st_size:,} bytes)")
+        print("If Load Game shows slot 4 as empty and you want to replace its disk files, type BACK UP 4. "
+              "Setup will verify a private backup and use slot 4 for the shared campaign.")
+    while True:
+        prompt = f"Available slots: {choices}. " if available else ""
+        answer = input(prompt + "Enter your choice, or press Enter to cancel: ").strip()
+        if not answer:
+            raise ValueError("Slot selection canceled.")
+        if answer in available:
+            return int(answer), None
+        if can_archive and answer == "BACK UP 4":
+            return 4, fourth_hashes
+        print("Choose a listed option.")
+
+
+def stage_recovered_slot(home, remote, payload, expected):
+    """Keep a verified copy before releasing each old name in the Steam folder."""
+    files = slot_files(remote, 4)
+    def inspect_files():
+        current = {}
+        for p in slot_files(remote, 4):
+            if (not p.is_file() or p.is_symlink() or
+                    getattr(p.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                raise ValueError("Slot 4 contains an unexpected file type.")
+            current[p.name] = digest(p)
+        return current
+    if not expected or inspect_files() != expected:
+        raise ValueError("Slot 4 changed since selection. Run Setup again.")
+    parent = home / "backups"
+    parent.mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix="slot-4-", dir=parent))
+    for p in files:
+        shutil.copy2(p, backup / p.name)
+    if ({p.name: digest(backup / p.name) for p in files} != expected or inspect_files() != expected):
+        raise ValueError("Slot 4 changed during backup. Existing slot files were preserved.")
+    replace(backup / "manifest.json", json.dumps(dict(slot=4, remote=str(remote), files=expected)).encode())
+    print(f"Verified backup of the original slot 4 files: {backup}", flush=True)
+    # Rename the originals on the Steam volume. If staging fails, restore their
+    # names without overwriting files that Steam might have recreated.
+    holding = Path(tempfile.mkdtemp(prefix="slot-4-staging-", dir=remote.parent))
+    moved = []
+    try:
+        for p in files:
+            p.rename(holding / p.name)
+            moved.append(p)
+            if digest(holding / p.name) != expected[p.name]:
+                raise ValueError("Slot 4 changed as Setup started.")
+        stage_world(remote, payload, 4)
+    except BaseException:
+        for p in reversed(moved):
+            if not os.path.lexists(p):
+                if os.name == "nt":
+                    (holding / p.name).rename(p)
+                else:
+                    os.link(holding / p.name, p)
+                    (holding / p.name).unlink()
+        raise
+    else:
+        for p in moved:
+            (holding / p.name).unlink()
+    finally:
+        if not any(holding.iterdir()):
+            holding.rmdir()
+
+
 def shared_invitation(kit):
     path = kit / "INVITATION.txt"
     if path.is_file():
@@ -391,23 +484,27 @@ def run(args):
             if answer in ("y","yes"):
                 if args.persistent_slot:
                     from campaign import scoped_record
-                    from world_connection import remote_folder, vacant
+                    from world_connection import remote_folder
                     from witness_pickup import enroll
                     remote = remote_folder(None)
                     registration = home / "disposable.json"
                     prior = json.loads(registration.read_bytes()) if registration.exists() else {}
                     slot = prior.get("slot")
                     if slot not in (2,3,4) or prior != scoped_record(profile, home, remote, slot):
-                        slot = int(input("Choose an empty slot 2–4 for your disposable Black River campaign: "))
-                        if slot not in (2,3,4) or not vacant(remote, slot):
-                            raise ValueError("The selected slot is occupied.")
+                        slot, archive = choose_setup_slot(remote)
                         record = (next(item for item in available if item["world"] == profile["world"])
                                   if code else request(home, profile, "checkpoint"))
                         if record["level"] != "level_us_01_01":
                             raise ValueError("Pickup persistence requires Black River.")
                         from auto_lifecycle import exclude_game
-                        with exclude_game(game / "SnowRunner.exe") if code else nullcontext():
-                            stage_world(remote, json.dumps(record).encode(), slot)
+                        with exclude_game(game / "SnowRunner.exe") if code or archive else nullcontext():
+                            payload = json.dumps(record).encode()
+                            if archive:
+                                if remote_folder(None, require_active=True) != remote:
+                                    raise ValueError("The signed-in Steam account changed during slot selection.")
+                                stage_recovered_slot(home, remote, payload, archive)
+                            else:
+                                stage_world(remote, payload, slot)
                             replace(registration, json.dumps(scoped_record(profile, home, remote, slot)).encode())
                     enroll(home,None,profile,{item["world"] for item in available})
                     print(f"Use Load Game, Black River slot {slot}, after joining by code.")
