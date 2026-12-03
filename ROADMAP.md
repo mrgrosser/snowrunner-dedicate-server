@@ -10,6 +10,22 @@
 | SHARED-4 | Two connected players independently drive and see updates to both native vehicles. | Open. |
 | SHARED-5 | Both players leave, Docker restarts and the returning players recover the same shared world. | Open. The earlier single-owner restart is a separate result. |
 
+## Bring an existing campaign
+
+A player with four occupied Steam slots must be able to select any one of their
+existing campaigns and join the shared world without freeing a slot or starting
+over. Acceptance requires retail Load Game to recognize the selected campaign
+and the original campaigns to remain recoverable. The disposable Black River
+slot and stock CK1500 remain the scope of the current parking proof.
+
+Test each source slot, including slot 1 and a progressed campaign outside Black
+River. Compare rank, money, owned trucks and upgrades, garage and warehouse
+inventory, map discovery, contracts and tasks before joining and after leaving
+and rejoining. Verify that the other three campaigns keep their contents.
+Test two players who arrive with different progress on the same contract. The
+import must account for that conflict and prevent duplicate rewards or silent
+loss of progress. The rule for resolving conflicting shared objectives is open.
+
 ## Persistent multiplayer acceptance
 
 | Gate | Acceptance |

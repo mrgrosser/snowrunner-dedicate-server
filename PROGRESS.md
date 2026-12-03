@@ -1,5 +1,15 @@
 # Persistent multiplayer world
 
+**December 3, two-PC parking trial with gaming client 0.2.14.** The gaming
+PC's retail Load Game screen showed three campaigns and a blank fourth card,
+although the registered Steam directory contained slot 4 files. After creating
+a campaign in the empty card, the player reported parking and supplied an
+in-game image of the pickup with its parking brake engaged. The Linux service
+received the second player's authenticated Black River session and position.
+At that check the registry still held only the first player's parked truck.
+The second player's truck identity, durable checkpoint and return visibility
+on the first PC are pending. The cause of the blank card is undetermined.
+
 **December 3, automatic shared campaign candidate 0.2.12.** On Steam build
 26218478 the development player entered the project code, loaded the reserved
 Black River slot and parked a stock CK1500 facing the garage doors. The client
