@@ -1,5 +1,15 @@
 # Development roadmap
 
+## Shared campaign milestones
+
+| Gate | Acceptance | Status |
+|---|---|---|
+| SHARED-1 | One retail client loads its own pickup and another owner's stationary pickup at their saved positions. The receiver retains control and reconnects without duplication. | Passed with two genuine CK1500 records in the prepared Black River campaign on 0.2.11. |
+| SHARED-2 | A second licensed player on another PC enters the world and sees the same parked vehicles. | Open. |
+| SHARED-3 | The offline owner returns and takes control of their existing truck without duplicating either vehicle. | Open. |
+| SHARED-4 | Two connected players independently drive and see updates to both native vehicles. | Open. |
+| SHARED-5 | Both players leave, Docker restarts and the returning players recover the same shared world. | Open. The earlier single-owner restart is a separate result. |
+
 ## Persistent multiplayer acceptance
 
 | Gate | Acceptance |
@@ -8,7 +18,7 @@
 | PERSIST-2 | With all leases gone, restart the isolated Docker service and recover the same world settings, vehicle IDs and poses. |
 | PERSIST-3 | Reauthenticate, reconcile the client binding and recover the existing checkpoint. Reject stale or foreign updates and verify that the retail client restores the same native vehicle without duplicate deployment. Verify configuration only where client evidence supports it. |
 | PERSIST-4 | A new player gets the current map registry with vehicles from online and offline owners. Check the revision cursor, map isolation and enrollment ownership. |
-| PERSIST-5 | A licensed retail client applies the durable snapshot through a supported native gameplay or loading lifecycle. Verify a visible game-owned entity linked to the persistent record. |
+| PERSIST-5 | One verified experimental route prepares a reserved campaign before normal map loading. SHARED-1 passed for the tested offline CK1500; dynamic entry and other configurations remain open. |
 | PERSIST-6 | Two real SnowRunner clients independently join the persistent world, drive their own vehicles and visibly observe each other's vehicles. |
 | PERSIST-7 | A parks and leaves. B stays or joins later and sees A's vehicle. A returns and resumes control of the same vehicle without a second entity. |
 

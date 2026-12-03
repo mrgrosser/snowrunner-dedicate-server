@@ -1,5 +1,54 @@
 # Persistent multiplayer world
 
+**December 3, SHARED-1 passed on retail Steam build 26218478 with client 0.2.11.**
+The receiving player's CK1500 and the offline owner's CK1500 came from separate
+licensed deployment trials on the development PC. Each saved native identity and
+pose matched its own accepted checkpoint. The two parking points were 19.89 m
+apart. The independent Linux service retained two vehicle IDs and two enrollment
+owners in the same Black River world.
+
+With SnowRunner closed, packaged Setup redeemed the receiving player's invitation,
+verified both records and downloaded the offline pickup's 4,639-byte descriptor
+from Docker. Setup backed up the reserved map and added the donor's native
+record and auxiliary data. The receiver's active truck index, campaign JSON and
+garage inventory were preserved. On a normal Steam launch the extension admitted
+the player through its project-code picker. SnowRunner's Load Game menu opened
+the designated slot. The local pickup was in front of the garage doors and the
+offline pickup was visible beside the stacked pipes in the same scene.
+
+After an ordinary quit, a new process and a new managed session saw both records
+at the title. There was no setup or save edit between launches. Both trucks
+reappeared. A read-only survey found exactly one physical chassis within 2 m of
+each checkpoint on each launch. On return, the two chassis matched distinct
+native identities through their saved body transforms. The active controller
+pointed to the receiving player's pickup. The offline pickup had a physical
+chassis and was visible, with an inactive physics listener at this distance.
+The map retained its original CK1500 descriptors plus exactly one foreign
+descriptor. No stock Steam invitation callback, second PC, remote motion or
+offline towing was tested. Captures and native bytes are retained privately.
+
+All 90 regression tests passed. The packaged ZIP also passed the loopback
+installation, authentication, transport, restore and uninstall checks. Its
+SHA-256 is `01c0d9f8b6ae289148abbc1feb281c14c4daac978c61991391bcce6dbb830f22`.
+The isolated lab ran the descriptor service
+from `f1422fd`. Its world database and original enrollment certificate were
+verified after deployment. An initial upgrade selected the lab's alternate
+configuration volume and the client correctly rejected its certificate.
+Reattaching the matching LAN volume restored access. The upgrade helper now
+preserves the configuration volume on an existing persistence lab. Other
+running containers retained their identities. The corrected deployment at
+`9700590` retained both original volumes, the pinned certificate and both
+vehicle-to-owner assignments. After the trial the development
+PC's original client, profile and reserved save files were restored and verified.
+
+The tested envelope preserves a 4,468-byte game-authored record, 131 auxiliary
+bytes, and 40 bytes of format and map identification. A map has a counted
+object list, an index entry per object and an independent active driver index.
+The earlier warehouse descriptor contained 40 fields, including equipment,
+physical bodies and damage, but had empty instance IDs. Preserving the complete
+observed record sufficed for this layout. Which individual fields the game can
+omit remains unknown. [Native loading evidence](docs/native-compatibility.md#retail-parked-truck-loading)
+
 **December 3, fresh garage deployment and return passed with candidate 0.2.10.**
 The licensed Steam client joined an empty test world on the separate Linux host.
 The player selected an owned CK1500 from Truck Storage, deployed it and left the
@@ -26,7 +75,7 @@ On loading disposable Black River slot 2, the same session reported two distinct
 vehicle records. The local CK1500 matched its live chassis. The offline test
 enrollment held a synthetic vehicle identity with a saved checkpoint. The client
 reported that record as unresolved. No game-owned chassis was attributed to the
-offline record. PERSIST-5 through PERSIST-7 remain open.
+offline record. The later 0.2.11 trial above used a genuine descriptor.
 
 **Storing an already registered truck.** In a separate trial the operator recovered the local pickup, retained it,
 selected it in Truck Storage, chose Deploy and left the garage. The truck appeared

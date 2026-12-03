@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.10
+# SnowRunner Dedicated Server experimental Windows client 0.2.11
 
 During a code-confirmed entry with a registered disposable Black River slot, the
 client reads the durable map while the player is still at the title and during
@@ -9,6 +9,22 @@ controlled chassis. Remote vehicles with unknown native identity remain unresolv
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 
 With a private enrolled kit, close SnowRunner and run **Setup.cmd**. Choose **Y** for Steam launch. Setup reuses the enrollment's designated disposable Black River campaign or prompts for an empty slot 2–4. Keep the enrolled ZIP private.
+
+### Shared campaign experiment
+
+A privately enrolled shared-campaign kit includes `campaign-entry.json` with the
+assigned world and approved SHA-256 hashes of the receiving map and parked pickup
+descriptor. With the game closed, Setup prompts for the world invitation. It
+checks the designated campaign, verifies the driver's registered pickup and
+downloads one other owner's record over pinned HTTPS. It backs up the original
+map before adding that record. The player's campaign JSON and garage inventory
+retain their original bytes. Launch through Steam, join by code at the title and
+load the designated slot. Subsequent launches use the map saved by the game.
+
+The experiment requires a matching Black River map, an authorized recipient and
+the tested CK1500 configuration. A different map lineage or receiving file fails
+validation. Shared preparation runs during setup. Updating other players' trucks
+while the game is open remains a separate milestone. [Operator provisioning](../../docs/world-storage.md)
 
 For an existing enrollment, extract the generic ZIP and run **Setup.cmd** with SnowRunner closed. Setup verifies the enrollment and certificate already in your Windows profile.
 

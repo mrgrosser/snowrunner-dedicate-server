@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.10"
+VERSION = "0.2.11"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -369,6 +369,16 @@ def run(args):
                 print("Automatic Steam connections disabled.")
             elif answer:
                 raise ValueError("Expected Y, N, or Enter. The automatic launch setting was preserved.")
+        entry = kit / "campaign-entry.json"
+        if entry.exists():
+            from campaign_entry import prepare as prepare_entry
+            invitation = json.loads(entry.read_bytes())
+            if set(invitation) != {"world", "source_sha256", "descriptor_sha256"} or invitation["world"] != profile["world"]:
+                raise ValueError("Enrollment differs from the experimental campaign entry kit")
+            code = (getpass.getpass("Shared campaign invitation: ") if sys.stdin.isatty()
+                    else sys.stdin.readline()).strip()
+            prepare_entry(home, profile, code, invitation["source_sha256"], invitation["descriptor_sha256"])
+            print("Offline pickup prepared in the designated campaign. Join through Steam normally.")
     elif args.action == "install":
         game_closed()
         install(verify_game(args.game_bin), kit / "payload", home)

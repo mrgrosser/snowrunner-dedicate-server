@@ -10,6 +10,38 @@ After a full read, send its `revision` in `X-After-Revision` and its `level` in 
 
 On the Docker host, run `sh deployment/native-lab.sh --persistence up` and `python3 deployment/verify_native_lab.py --persistence` to exercise the registry with two temporary enrollments and a real restart on a separate loopback-only stack.
 
+## Private Black River descriptor provisioning
+
+For the 0.2.11 experiment, the operator starts with a copy of the offline
+owner's game-authored deployment in the designated test slot. Verify its unique
+saved identity, anchor, position and orientation against that owner's accepted
+checkpoint. `tools/black_river_projection.py` provides `extract_parked` for this
+observed map format. It returns 4,639 bytes, including the native record, its
+auxiliary data and a fingerprint of the map's original objects. Keep the native
+bytes on the private data volume.
+
+Under `/srv/data/campaign-entry/<world>/`, store the envelope as
+`<descriptor_sha256>.bin`. Publish `manifest.json` by atomic replacement after
+the file is complete. The manifest requires these fields.
+
+| Field | Value |
+|---|---|
+| `world`, `level` | Assigned world and `level_us_01_01`. |
+| `source_sha256`, `descriptor_sha256` | Hash of the exact approved receiving map file and hash of the donor envelope. |
+| `recipients` | Allowed public enrollment owner IDs. |
+| `bindings` | One object with `vehicle_id`, `owner_id`, `identity` and `checkpoint_revision`, taken from the offline owner's verified record. |
+
+Place only `world`, `source_sha256` and `descriptor_sha256` in the receiving
+player's private kit as `campaign-entry.json`. The player uses the normal Setup
+and their own invitation. A code-authenticated v2 session requests
+`GET /campaign-entry-map`. The service checks the current owner and recipient
+enrollments, offline status, map, revision, native instance and saved pose before
+serving that descriptor. SQLite reserves that native identity to the existing
+owner even if the operator later retires the file. The ordinary map registry
+continues to omit other players' private bindings. Extraction and provisioning
+are operator steps for this experiment. Automatic publication of new parked
+descriptors remains open.
+
 ## Internal snapshot store
 
 Run `python server/world_store.py world.sqlite` with Python 3. The process reads one JSON request per line on standard input and flushes one response per line. Closing the input shuts down the process. Start it again with the same database path to recover the world. This local interface is intended for a trusted server component.
