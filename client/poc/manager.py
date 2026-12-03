@@ -14,7 +14,7 @@ from pathlib import Path
 
 from join_world import install as stage_world
 
-VERSION = "0.2.9"
+VERSION = "0.2.10"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -276,14 +276,19 @@ def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
     if args.action == "watch-pickup":
+        from threading import Thread
+        from shared_world import observe
         from witness_pickup import witness, track_registry, entry_checkpoints
         session = sys.stdin.buffer.read(33).decode("ascii") if sys.stdin else ""
         if session and not re.fullmatch("[a-f0-9]{32}", session):
             raise ValueError("Invalid inherited session")
         permit_file = home / "pickup-permit.json"
         try:
+            if session:
+                Thread(target=observe, args=(home, permit_file, session, args.entry, args.pid),
+                       name="shared-map", daemon=False).start()
             before_load = entry_checkpoints(home, permit_file, session) if session else {}
-            identity = witness(home, permit_file, 240, args.entry, args.pid)
+            identity = witness(home, permit_file, None if session else 240, args.entry, args.pid, session)
             if session:
                 track_registry(home, permit_file, args.entry, args.pid, session, identity, before_load)
         except (ValueError, OSError, KeyError, TimeoutError) as error:

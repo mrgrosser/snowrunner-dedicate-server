@@ -18,6 +18,18 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def read_state(path):
+    # The game replaces this heartbeat twice a second. Windows can deny an
+    # open during replacement even though both complete versions are readable.
+    for attempt in range(8):
+        try:
+            return json.loads(path.read_bytes())
+        except (PermissionError, FileNotFoundError):
+            if attempt == 7:
+                raise
+            time.sleep(.025)
+
+
 def campaign_scope(home, permit):
     registry = (home / "disposable.json").read_bytes()
     if (digest(registry) != permit["sourceRegistrationSha256"] or
@@ -64,7 +76,12 @@ def enroll(home, source, profile, accessible):
     print(f"Automatic pickup witness enabled for designated disposable slot {permit['slot']}.")
 
 
-def witness(home, permit_file, seconds, entry=None, pid=None):
+def registration_is_unambiguous(identity, inventory, present, level):
+    known = {row["identity"] for row in inventory if row["level"] == level}
+    return identity in present and (identity in known or known.issubset(present))
+
+
+def witness(home, permit_file, seconds, entry=None, pid=None, session=None):
     permit_raw = permit_file.read_bytes()
     permit = json.loads(permit_raw)
     remote, slot, campaign, saved_level = campaign_scope(home, permit)
@@ -83,13 +100,13 @@ def witness(home, permit_file, seconds, entry=None, pid=None):
             not 0 <= now-start <= (15000 if entry else 3000)):
         raise ValueError("Start the witness after code confirmation, while still at the title")
     print("Watching the designated slot for an in-game Black River autosave.", flush=True)
-    end = time.monotonic()+seconds
+    end = time.monotonic()+seconds if seconds is not None else math.inf
     map_file = remote / f"{slot-1}_sts_{level}.cfg"
     proof = None
     last_authenticated = time.monotonic()
     while time.monotonic() < end:
         time.sleep(.55)
-        state = json.loads(status.read_bytes())
+        state = read_state(status)
         now = time.time_ns() // 1_000_000
         if state.get("game_pid") != title["game_pid"] or permit_file.read_bytes() != permit_raw:
             raise ValueError("Game process or pickup authorization changed")
@@ -121,9 +138,21 @@ def witness(home, permit_file, seconds, entry=None, pid=None):
         when = state["captured_at_ms"]
         if proof and proof[0]==key and 500<=when-proof[1]<=10000:
             anchor = saved_target(raw,identity,level)["anchor"]
-            latest = json.loads(status.read_bytes())
+            if session:
+                from compare_truck_motion import candidates
+                from manager import request, settings
+                cfg = dict(settings(home), world=permit["world"], session=session)
+                if cfg["player"] != permit["player"]:
+                    raise ValueError("Enrollment changed before registration")
+                inventory = request(home, cfg, "vehicles")["vehicles"]
+                if not registration_is_unambiguous(identity, inventory, set(candidates(raw)), level):
+                    raise ValueError("A previously registered pickup is missing from the map. "
+                                     "Garage identity continuity requires verification.")
+            latest = read_state(status)
             if (any(latest.get(k) != state[k] for k in ("game_pid","entry_session","binding"))
                     or not scoped(latest) or latest.get("level") != level
+                    or time.time_ns() // 1_000_000 - when > 3000
+                    or map_file.read_bytes() != raw or campaign.read_bytes() != current
                     or permit_file.read_bytes() != permit_raw
                     or digest((home / "disposable.json").read_bytes()) != permit["sourceRegistrationSha256"]
                     or digest((home / "host.pem").read_bytes()) != permit["serverCertificateSha256"]):
@@ -193,7 +222,6 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
     restored = False
     deferred = None
     last_observation = None
-    next_read = 0
     while True:
         try:
             game_closed()
@@ -202,7 +230,7 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
         else:
             break
         time.sleep(.5)
-        state = json.loads((home / "native-state.json").read_bytes())
+        state = read_state(home / "native-state.json")
         now = time.time_ns() // 1_000_000
         if state.get("game_pid") != pid or state.get("entry_session") != entry:
             return
@@ -229,12 +257,6 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
             checkpoint = api("vehicles/checkpoint")
             if checkpoint["checkpoint"] != matches[0]["checkpoint"]:
                 raise ValueError("Checkpoint changed during registration")
-        if time.monotonic() >= next_read:
-            registry = api("persistent-world")
-            if registry["level"] != level or registry["full"] is not True:
-                raise ValueError("Assigned map snapshot changed")
-            next_read = time.monotonic() + 3
-            replace(home / "persistent-map.json", json_bytes(dict(registry, entry_session=entry)))
         raw = map_file.read_bytes()
         if digest(raw) == last_map_hash or associated_identity(raw, state) != identity:
             continue
@@ -285,7 +307,12 @@ def track_registry(home, permit_file, entry, pid, session, identity, before_load
             replace(permit_file, json_bytes(permit))
     if vehicle and permit == json.loads(permit_file.read_bytes()) and saved_level(campaign.read_bytes()) == level:
         current_map = map_file.read_bytes()
-        local = saved_target(current_map, identity, level)
+        try:
+            local = saved_target(current_map, identity, level)
+        except KeyError:
+            # Recovery through storage can replace the map GUID. Preserve the owner's checkpoint.
+            api("world-session/leave", {})
+            return
         latest = api("vehicles/checkpoint")
         now = time.time_ns() // 1_000_000
         save_ms = map_file.stat().st_mtime_ns // 1_000_000
