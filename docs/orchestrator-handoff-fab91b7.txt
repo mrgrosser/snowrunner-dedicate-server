@@ -1,0 +1,158 @@
+SnowRunner persistent world | Orchestrator handoff | 3 December 2026
+
+Decision the next command needs to address
+
+Players want one persistent campaign that outlives every player. A friend with
+all four save slots occupied should be able to bring progress from any chosen
+save, leave, and come back to the shared world. When two people are online,
+each should see the other drive. In the current build, two separately
+licensed PCs can park a supported pickup and load the other
+player's parked pickup on a later visit. The two-PC live driving test failed.
+
+What owns the state today
+
+* Linux/Docker owns admission, world assignment, enrollment-to-vehicle
+  ownership, revisioned parking checkpoints, supported parked-truck records
+  and the catalog each player is allowed to read. It receives and distributes
+  live vehicle positions. SQLite on the persistent world volume survives player
+  disconnects. The config volume preserves the server identity and enrollments.
+* Each Windows PC still opens its own Steam campaign through Load Game. Its
+  save contains the campaign profile, inventory, progression and map objects.
+  Before launch, the installed helper can add or remove supported offline
+  pickups in one designated local map. After launch, SnowRunner creates the
+  trucks, renders the scene, runs physics and writes its usual local autosave.
+* Steam Cloud was enabled on the gaming PC. Each PC still loaded a separate
+  campaign. Docker does not currently hold a complete shared campaign that
+  either PC can reconstruct. Central campaign persistence and live movement
+  are separate engineering requirements. Even identical saves at join time
+  would still require each running game to display subsequent peer movement.
+
+Starting point and exact continuation state
+
+Resume was requested at fab91b7, integrating the verified SHARED-1 baseline
+9700590, client 0.2.11, tag milestone-shared-1-parked-ck1500-0.2.11. That
+earlier test used a manually provisioned native truck record and two genuine
+vehicle identities on one development PC. Retail loaded both parked trucks and
+retained the local driver across a relaunch. Earlier work also verified one
+owner's parked truck across a zero-player server restart.
+
+The following nine commits cover the work after fab91b7 on branch
+codex/automatic-shared-world.
+
+  454abd8  Added authenticated, owner-scoped parked descriptors and catalogs.
+  454ecca  Preserved the mounted lab volumes and TLS identity during upgrades.
+  1c0439c  Automated publication and prelaunch preparation in client 0.2.12.
+  2bac17c  Read the bundled player invitation in Setup for client 0.2.13.
+  b37fc65  Added slot diagnostics and verified slot 4 backup for client 0.2.14.
+  5b4576d  Recorded initial two-PC findings and the four-full-slots requirement.
+  d6a5aee  Verified the gaming player's offline truck on the development PC.
+  5d301a6  Verified the reciprocal parked-truck test and tagged SHARED-2.
+  4f7adcf  Recorded the failed live movement trial from both PCs.
+
+The last trial used retail Steam build 26218478, development client 0.2.12,
+gaming client 0.2.14 and isolated Linux server revision 454ecca. The deployed
+lab retained both original volumes and its certificate. Other running
+containers retained their IDs. The local SHARED-2 tag is
+milestone-shared-2-two-pc-parking-0.2.14. The local remote-tracking branch
+ends at b37fc65. The four later evidence commits through 4f7adcf are local.
+A previous push of trial documentation was blocked by automatic approval
+review because the destination was not explicitly authorized for those results.
+
+Implementation and operator findings
+
+1. The installed witness matches the controlled chassis to a unique CK1500
+   in a fresh, game-authored Black River autosave. The client publishes its
+   supported configuration and parked pose, tied to the owner's persistent
+   vehicle ID and checkpoint revision. Publication can retry after interruption,
+   deduplicates records and handles stale or retired records. The receiving
+   client uses a locally authored stock pickup as a template. Private campaigns
+   are not uploaded wholesale.
+2. With the game closed, the helper fetches the authorized catalog, checks
+   the designated save and map fingerprints, backs up the map and reconciles
+   eligible offline pickups. It preserves the receiving driver's selection.
+   Interrupted replacements can be recovered. Reapplying the same catalog in
+   rehearsal produced byte-identical map data and two distinct physical trucks.
+3. Real launch timing mattered. An early same-launch rewrite produced the
+   tutorial pickup. Preparing the same bytes before the next Steam launch
+   produced both intended trucks. The installed Steam launch option now asks
+   for a second Play when the map changes. At the title, Ctrl+Shift+F9 and
+   Join by code authenticate the player. Load Game still opens the assigned
+   local slot. One live-test launch saw the world snapshot change during
+   preparation and stopped. A normal Steam retry succeeded.
+4. The first gaming-PC invitation prompt appeared unresponsive and submitting
+   it blank led to HTTP 404. The enrolled kit now reads INVITATION.txt, and
+   blank manual input is rejected locally. Setup then found three files for
+   slot 4 although retail showed a blank card. Client 0.2.14 lists the files
+   and offers an explicit, verified BACK UP 4 operation for that case. Staging
+   the files still did not produce a visible save card. The player created
+   a New Game+ in the visually empty slot, deployed the pickup and parked.
+   The blank-card cause remains unresolved. Slots 1–3 contained personal saves.
+5. The gaming player's position reached Docker before ownership was verified.
+   The watched slot 4 map still had its prelaunch timestamp. After the actual
+   autosave, the server bound the truck, accepted its revision 1 checkpoint
+   and descriptor, and held two distinct vehicle IDs. The gaming truck later
+   reached revision 2. This distinguishes a live position from a durable park.
+   Recorded automated regression results were 121 passes for 0.2.12 and 128
+   for 0.2.14. Retail acceptance used the two PCs described below.
+
+Retail acceptance and its limits
+
+SHARED-2 passed for two stock CK1500s in Black River. After the gaming player
+quit, the development player loaded slot 2. A read-only survey found both
+physical chassis, kept the development player in control of its own pickup
+and placed the other chassis 0.592 m from its published checkpoint. The two
+saved positions were 47.86 m apart. After the development player quit, the
+gaming player rejoined in slot 4 and saw the other pickup by the KEEP CLEAR
+garage doors. The server matched the returning driver's ID to its existing
+owner record. Neither leg required manual descriptor provisioning.
+
+SHARED-4 failed in both directions. Both licensed games were authenticated,
+on Black River simultaneously, and independently driving their own registered
+trucks. The development client received a signed position change of 24.31 m
+for the gaming pickup. Two read-only surveys each found 25 physical chassis.
+The nearest other chassis was over 60 m from the reported peer position.
+The gaming pickup never appeared on the development PC. The development
+pickup reversed 12.73 m from the garage doors toward the cable spools.
+On the gaming screen its parked copy stayed by the doors. The operator
+confirmed both outcomes with side-by-side views. The current receiver reads
+live positions, but this build does not create and update the corresponding
+online truck in the running Black River scene.
+
+SHARED-3 remains open. A returning driver's ID matched, but a complete
+offline-to-online handoff with exactly one physical representation and one
+controller still needs verification. SHARED-5 remains open for the two-owner
+world across a zero-player Docker restart. Project-code admission passed.
+These trials did not exercise a stock Steam invitation callback or entry
+into a native co-op session hosted by the independent server.
+
+Questions and acceptance criteria for the orchestrator
+
+* Define which campaign fields are canonical on the server, which belong to
+  each player, and how a local working copy is rebuilt and reconciled.
+  Specify what happens when two players bring different progress on the same
+  contract, reconnect with an older save, or submit updates concurrently.
+  The player has not selected a conflict or reward policy.
+* Verify import from any of four occupied slots, including a progressed
+  campaign outside Black River. Compare rank, money, owned trucks, upgrades,
+  warehouse and garage contents, discovery, tasks and contracts before and
+  after a round trip. Preserve the other campaigns and leave the selected
+  original recoverable. The slot 4 workaround does not meet this requirement.
+* Give live multiplayer its own retail test. Join an already-online player,
+  create or reuse exactly one in-game vehicle per owner, drive and turn on
+  each PC, and verify the other screen shows the same movement. Exercise
+  disconnect, parked persistence and rejoin without duplicate trucks or
+  conflicting control. Position packets alone already pass in one direction.
+* Preserve the working production service, project invitations, ownership
+  checks and both parked-truck baselines. Use the isolated Compose lab and
+  licensed clients. Keep credentials, invite codes, raw saves, screenshots,
+  private enrollment kits and proprietary assets out of source control.
+
+Repository evidence
+
+  PROGRESS.md and ROADMAP.md — retail observations and milestone criteria
+  docs/native-compatibility.md and docs/world-storage.md — integration and storage
+  client/poc/README.md — installed workflow and supported configurations
+  server/campaign_descriptors.py and server/world_api.py — server catalog and checks
+  client/poc/descriptor_publication.py and witness_pickup.py (same directory) — publication
+  client/poc/auto_lifecycle.py and automatic_campaign.py (same directory) — prelaunch map handling
+  client/poc/link.cpp and shared_world.py (same directory) — peer updates and map comparison
