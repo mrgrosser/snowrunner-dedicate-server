@@ -1,20 +1,25 @@
 # SnowRunner Dedicated Server
 
-A persistent Black River campaign for licensed SnowRunner players. The goal is for players to join independently, drive their own trucks, leave them parked, and return to the same world even after everyone disconnects. A Linux service keeps the world available. Each Windows game runs its own simulation.
+A proof of concept for a persistent SnowRunner multiplayer campaign. The goal is for licensed players to join by code, bring an existing profile, drive and complete objectives together, park, and return after everyone disconnects. The Linux service must retain the campaign through a restart without a conventional player host. Each Windows game still runs its own simulation.
+
+**Reciprocal parked-truck visibility passed. Live driving failed on both screens.** When the development player drove away, the gaming PC continued to show the parked copy by the garage doors. The gaming player's moving truck never appeared on the development PC. No verified client integration currently hands that parked truck to its returning owner on the receiver. [Retail results](PROGRESS.md) · [Multiplayer investigation](docs/live-multiplayer-lifecycle.md)
+
+On a development PC with four occupied Steam slots, the licensed game loaded a private working copy of slot 2. An equipment sale added 4,900 credits. The balance survived a zero-player Docker restart, and the player returned to the garage with the sale reflected in both the balance and the truck. Docker stores the supported personal fields and shared Black River watchtowers. Reconstructing equipment and other opaque records still requires the matching native files. The 0.3.1 client checks their fingerprint before gameplay. [Working-copy instructions](client/poc/README.md#canonical-campaign-trial) · [Field acceptance](docs/campaign-field-acceptance.md)
 
 **Windows client 0.2.11 passed the first shared-world visibility test.** A licensed Steam client loaded its own CK1500 and an offline owner's parked CK1500 together in Black River. Both appeared again on a fresh launch. The experiment uses one prepared campaign and one offline truck. Two-player driving remains under development. The tagged 0.2.9 release is the baseline for single-owner parking and recovery. [Acceptance record](PROGRESS.md)
 
-**Two licensed PCs passed the parked-truck return test in Black River.** Each player parked a stock CK1500 and exited. On return, the development PC loaded the gaming player's truck within 0.60 m of its saved position. The gaming PC then saw the development player's pickup beside the garage doors while driving its own registered truck. The trial used clients 0.2.12 and 0.2.14 with designated campaign slots. Use Steam Play to prepare the campaign, press Play again if prompted, then join by code and load the designated slot. Simultaneous driving and importing progress from arbitrary campaigns remain open. [Player instructions](client/poc/README.md#automatic-shared-black-river-campaign)
+The SHARED-2 trial used clients 0.2.12 and 0.2.14. The development PC loaded the other player's offline stock CK1500 within 0.60 m of its saved position. The gaming PC later saw the development pickup beside the garage doors while its owner was offline. [Parked-truck workflow](client/poc/README.md#automatic-shared-black-river-campaign)
 
 ## What works today
 
 | Capability | Evidence |
 |---|---|
+| Campaign import | Four occupied retail slot copies retained their source hashes. Each enrollment recovered its own rank, money and owned-truck counts after SQLite was reopened. One copy carried a mod map. [Field comparison](docs/campaign-field-acceptance.md) |
 | Normal Steam launch and admission | The installed extension redeemed a server-issued code at the title screen. The licensed game loaded its designated Black River campaign through Load Game. |
 | Vehicle identity and ownership | The client matched the active chassis to a unique saved pickup. The server bound its persistent ID to the enrolled owner. After reconnect the owner still had exactly one registered vehicle. |
 | Parking and recovery | In the retail trial the CK1500 moved about 7.56 m. A repeat trial committed the final parking checkpoint at revision 4. After a zero-player container restart, the saved position, orientation and ID matched on return. |
 | Shared campaign entry | After an authorized one-time setup, SnowRunner's ordinary loader displayed two differently owned pickups parked 19.89 m apart. The receiving player retained control of their own. Reconnect produced one physical chassis per checkpoint. |
-| Regression coverage | All 121 tests passed for 0.2.12, including interrupted publication, map replacement, Steam launch timing and lab volume selection. The 0.2.11 milestone passed 90 tests. |
+| Regression coverage | All 154 tests passed on the 0.3.1 source. They include interrupted slot exchange, inventory mismatch after a sale, transaction replay, revision conflicts and the earlier parking safeguards. |
 
 The 0.2.9 trial started with a deployed, player-controlled pickup on Steam build 26218478, using a disposable Black River campaign and the install-once Windows extension.
 
@@ -33,7 +38,7 @@ flowchart LR
     end
     subgraph Linux["Independent Linux Docker host"]
         S["World service<br/>Sessions, ownership and revisions"]
-        W[("World volume<br/>SQLite registry and checkpoints")]
+        W[("World volume<br/>SQLite profiles, discoveries and vehicle checkpoints")]
         K[("Config volume<br/>TLS identity and enrollments")]
         S --- W
         S --- K
@@ -42,6 +47,8 @@ flowchart LR
     X <-->|Pinned HTTPS admission, snapshots and checkpoints| S
     S -->|Approved parked truck descriptor| X
     X -->|Prepare reserved map while game is closed| C
+    S <-->|Revisioned profile and discovery updates| V["Private working copy manager"]
+    V <-->|Verified slot exchange with Steam and game closed| C
 ```
 
 The server arbitrates checkpoint revisions and retains vehicle records after a heartbeat lease ends. Clients load game assets, handle input, simulate terrain and suspension, and render the scene. A map snapshot describes the logical vehicles on that map. Rendering another owner's vehicle requires a corresponding entity in the receiving game's scene. [Architecture](ARCHITECTURE.md) · [World storage](docs/world-storage.md) · [Native client integration](docs/native-compatibility.md)
@@ -74,7 +81,7 @@ sh deployment/deploy.sh "$(git rev-parse HEAD)"
 
 The script builds the specified revision, starts the service and checks TLS health. Use the private dashboard to enroll each PC separately, issue its world invitation and distribute the enrolled kit privately. The generic kit, public server certificate and per-player enrollment have separate distribution steps. [Deployment and administration guide](docs/docker-server.md) · [Client build and setup](client/poc/README.md)
 
-## Join, park and return
+## Join, park and return on the SHARED-2 baseline
 
 1. With the game closed, extract the enrolled Windows kit and run **Setup.cmd** once. Enable Steam launch and designate an empty slot 2–4 when prompted. Setup can reuse an existing authorized disposable slot.
 2. Launch SnowRunner through Steam. Press **Ctrl+Shift+F9** at the title, enter the server-issued invitation and choose **Join by code**. The picker confirms the assigned world.
@@ -85,6 +92,6 @@ Project invitations use the extension's picker. Stock crossplay-code admission t
 
 ## Roadmap and contributions
 
-The next milestone is a second licensed player seeing the same parked trucks on another PC. Returning-owner handoff, simultaneous driving and shared-world restart follow. The current experiment needs an operator-approved descriptor and an exact receiving map from the tested campaign family. Wider map support, automatic publication of new descriptors, and identity across garage storage and redeployment remain open. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
+The open multiplayer milestones cover returning-owner handoff, simultaneous visible driving, and two-owner world recovery after a zero-player restart. Campaign development is extending the verified Black River fields and reversible occupied-slot workflow. [Roadmap](ROADMAP.md) · [Current work](TASKS.md)
 
 Run `python -m unittest discover -s tests -v` from the repository root. Use licensed test sessions, separate disposable campaigns and an isolated Compose project for native experiments. In contributions, identify the tested client build, commit, reproduction steps and evidence. Record snapshot receipt, map entry, vehicle ownership and visible game behavior independently. Keep private enrollments, codes, captures, saves, infrastructure details and proprietary binaries out of Git. [Development instructions](AGENTS.md) · [Environment checks](docs/environment.md) · [Research findings](research/FINDINGS.md)

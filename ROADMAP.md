@@ -8,13 +8,15 @@
 | SHARED-2 | Two licensed PCs each park their own truck and see the other's parked truck on return. | Passed in Black River with two stock CK1500s. The development PC matched both physical chassis. The gaming PC saw the offline pickup beside the garage doors and retained its own registered truck. |
 | SHARED-3 | The offline owner returns and takes control of their existing truck without duplicating either vehicle. | Open. |
 | SHARED-4 | Two connected players independently drive and see updates to both native vehicles. | Failed the two-PC trial. The gaming PC showed the development pickup stationary at its saved spot. The development PC received the gaming pickup's changing position, but the truck never appeared. |
-| SHARED-5 | Both players leave, Docker restarts and the returning players recover the same shared world. | Open. The earlier single-owner restart is a separate result. |
+| SHARED-5 | Both players leave, Docker restarts and the returning players recover the same shared world. | Open. Two stored profiles and one shared watchtower survived a physical restart. A separate single-player licensed return recovered the balance after an equipment sale. A two-owner retail return with both vehicles, positions and profiles still needs verification. |
 
 ## Bring an existing campaign
 
 A player with four occupied Steam slots must be able to select any one of their
 existing campaigns and join the shared world without freeing a slot or starting
-over. Acceptance requires retail Load Game to recognize the selected campaign
+over. The 0.3.0 client can make a verified private copy of an occupied slot and
+temporarily mount it with the game and Steam closed and app Cloud disabled.
+Acceptance requires retail Load Game to recognize the selected campaign
 and the original campaigns to remain recoverable. The disposable Black River
 slot and stock CK1500 remain the scope of the current parking proof.
 
@@ -24,7 +26,11 @@ inventory, map discovery, contracts and tasks before joining and after leaving
 and rejoining. Verify that the other three campaigns keep their contents.
 Test two players who arrive with different progress on the same contract. The
 import must account for that conflict and prevent duplicate rewards or silent
-loss of progress. The rule for resolving conflicting shared objectives is open.
+loss of progress. The first operator-approved source seeds the world. Later
+imports supply only personal progression. Use expected revisions, retain
+conflicting inputs and reject conflicting writes. Only verified monotonic tower
+discoveries currently merge. Contract write and reward semantics still need
+retail evidence. [Supported state and exclusions](ARCHITECTURE.md#campaign-ownership-and-import)
 
 ## Persistent multiplayer acceptance
 

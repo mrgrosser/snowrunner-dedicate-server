@@ -4,9 +4,12 @@
 
 SHARED-1 passed on 0.2.11. A licensed development client saw both owners' parked trucks during ordinary Black River loading and again after reconnect. The experimental setup uses a privately approved offline descriptor and a receiving campaign with a verified local truck. [Current results](PROGRESS.md)
 
-1. Provision a second authorized receiving campaign with its own tracked driver truck. Verify both views on two licensed PCs using SHARED-2, with one operator per desktop.
-2. Reconcile the offline owner's return under SHARED-3 before testing simultaneous driving. Keep the physical actor count, controller ownership and server vehicle ID observable on each PC.
-3. For a previously registered pickup returned to storage, identify a game-authored link across redeployment before accepting its replacement native ID. The current client preserves the existing checkpoint when that link is ambiguous.
+1. Preserve the published SHARED-2 parking baseline. Reciprocal offline visibility passed. Both directions failed the simultaneous driving trial.
+2. Extend canonical coverage with one genuinely completed task or repaired bridge. Capture game-authored before/after records on a private working copy, identify all affected map and profile records, and prove reconstruction in retail. Exercise conflicting commits and a duplicate reward submission before enabling writes for that objective.
+3. Extend personal imports beyond scalar fields and ownership counts. Verify a specific owned vehicle, its stored configuration and its physical inventory slot before supporting that transfer. Cover a progressed non-Black River source and a compatible Black River working template. Preserve unsupported data.
+4. Identify an owner-scoped, game-supported operation for native remote-vehicle creation or adoption and subsequent movement. Stock co-op is a licensed reference for this investigation. Verify controller ownership, unique physical representation and motion on both screens before claiming SHARED-3 or SHARED-4. [Live investigation and acceptance procedure](docs/live-multiplayer-lifecycle.md)
+5. Complete SHARED-5 with both clients. Record both parked identities, owners, positions, shared discoveries and personal revisions, then restart at zero players. Rejoin and compare both clients for duplicates and progression loss.
+6. Add game-authored, scoped recovery records for missing native inventory. Demonstrate that a new PC can restore a sold or equipped accessory from Docker without duplicating the item. Until then, retain the compatible native template and its sidecars. Track account-wide files and Steam Cloud reconciliation independently from the four slot manifests.
 
 ## Historical native replication experiments
 
