@@ -1,4 +1,10 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.9
+# SnowRunner Dedicated Server experimental Windows client 0.2.10
+
+During a code-confirmed entry with a registered disposable Black River slot, the
+client reads the durable map while the player is still at the title and during
+gameplay. It compares this snapshot with the player's inventory and the saved
+CK1500 descriptors. Only a separately verified live binding identifies the
+controlled chassis. Remote vehicles with unknown native identity remain unresolved.
 
 Extract the complete ZIP into a folder you control. Double-click **SnowRunnerClient.exe** for the numbered menu or use the commands below in PowerShell. Keep the payload folder alongside the executable.
 

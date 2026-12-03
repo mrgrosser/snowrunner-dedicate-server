@@ -79,7 +79,7 @@ def main():
             (root/"kit/enrollment.json").unlink()
             client("setup", "--game-bin", game, succeeds=False)
             (root/"kit/host.pem").unlink()
-            assert "Connect.cmd" in client("setup", "--game-bin", game)
+            assert "Installed and authenticated to testing." in client("setup", "--game-bin", game)
             remote = root / "1465360/remote"
             remote.mkdir(parents=True)
             level = "level_us_01_01"
@@ -110,7 +110,7 @@ def main():
             client("campaign", "pose-apply", "--truck", truck, "--expected", hashlib.sha256(raw_map).hexdigest())
             assert (remote / f"sts_{level}.cfg").read_bytes() == raw_map
             assert "testing" in client("worlds")
-            assert "Connect.cmd" in client("setup","--game-bin",game,"--choose-launch",input_text="\n")
+            assert "Installed and authenticated to testing." in client("setup","--game-bin",game,"--choose-launch",input_text="\n")
             assert not (root/"profile/SnowRunnerDedicatedPOC/steam-start.ini").exists()
             assert "Steam launch" in client("setup","--game-bin",game,"--choose-launch",input_text="y\n")
             marker = root/"profile/SnowRunnerDedicatedPOC/steam-start.ini"
