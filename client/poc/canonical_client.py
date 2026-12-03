@@ -78,9 +78,17 @@ def run(args, home):
             root = home / "canonical" / pending["scope"]
             remote = world_connection.remote_folder(Path(pending["remote"]))
             # Recovery stays available with Steam offline or an expired enrollment.
-            restore(root, remote, slot, args.confirm)
+            account = restore(root, remote, slot, args.confirm)
             (home / "canonical-active.json").unlink()
             print(f"Restored and verified personal slot {slot}. Gameplay files are in the detached copy.")
+            if account["status"] == "changed":
+                affected = sorted(set(account["changed"] + account["added"] + account["removed"]))
+                print("Steam account files changed during this mount: " + ", ".join(affected))
+                print("Private recovery copies are available. Compare these with Steam Cloud before enabling sync.")
+            elif account["status"] == "baseline_unavailable":
+                print("Account-wide baseline unavailable for this lease. Check Steam Cloud before enabling sync.")
+            else:
+                print("The four monitored account-wide files matched this lease's starting state.")
             return
         if op == "slots":
             remote = world_connection.remote_folder(args.remote)
@@ -146,7 +154,14 @@ def run(args, home):
             enable_steam_start(runtime, cfg)
             record["ticket"] = state["mount_ticket"]
             replace(home / "canonical-active.json", json.dumps(record).encode())
-            mount(root, remote, slot, args.confirm, ticket=record["ticket"])
+            try:
+                mount(root, remote, slot, args.confirm, ticket=record["ticket"])
+            except (OSError, ValueError):
+                # A failed offline/Cloud check precedes the durable disk lease.
+                # Keep the routing record when any file exchange may have begun.
+                if status(root, remote, slot) == "detached":
+                    (home / "canonical-active.json").unlink(missing_ok=True)
+                raise
             print(f"Managed slot {slot} mounted. Keep Steam Cloud disabled. Use Steam Play and Load Game, slot {slot}.")
         else:
             print(f"World revision {state['revision']}, personal revision {state['profile_revision']}.")

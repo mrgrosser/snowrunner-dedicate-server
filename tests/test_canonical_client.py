@@ -110,3 +110,12 @@ class CanonicalClientTest(unittest.TestCase):
             options(alternative, appid)
             with self.assertRaisesRegex(ValueError, "launch option"):
                 managed_steam_guard.require_launch_option(self.remote, game)
+
+    def test_failed_offline_preflight_leaves_personal_steam_launch_available(self):
+        self.command("copy")
+        with (patch.object(client, "request", return_value=self.state),
+              patch.object(managed_slot, "_offline_guard", side_effect=ValueError("Exit Steam")),
+              self.assertRaisesRegex(ValueError, "Exit Steam")):
+            self.command("mount", "MOUNT 2")
+        self.assertIsNone(client.active(self.home))
+        self.assertEqual(self.file.read_bytes(), self.original)

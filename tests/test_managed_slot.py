@@ -245,3 +245,61 @@ class ManagedSlotTest(unittest.TestCase):
         self.assertEqual(contents(self.remote),self.before)
         self.assertEqual(json.loads(receipt.read_bytes()),
                          dict(ticket=ticket,managed=original_mounted,captured=captured))
+
+    def test_global_changes_preserved_across_leases_and_restore_retries(self):
+        args = self.vault, self.remote, 2
+        folder = slot_io.import_slot(*args).parent
+        common, version, profile, social = (self.remote / n for n in slot_io._ACCOUNT_FILES)
+        version.write_bytes(b"starting version")
+        social.write_bytes(b"unchanged social")
+        slot_io.mount(*args, "MOUNT 2")
+        common.write_bytes(b"changed by retail")
+        version.unlink()
+        profile.write_bytes(b"created by retail")
+        stamps = {p:p.stat().st_mtime_ns for p in (common, profile, social)}
+        previous_json = slot_io._json
+
+        def interrupt(path, data):
+            if path == folder / "account-latest.json":
+                raise OSError("interrupted after archiving")
+            previous_json(path, data)
+
+        with patch.object(slot_io, "_json", side_effect=interrupt), self.assertRaises(OSError):
+            slot_io.restore(*args, "RESTORE 2")
+        result = slot_io.restore(*args, "RESTORE 2")
+        self.assertEqual(result, dict(status="changed", changed=[common.name],
+                                     added=[profile.name], removed=[version.name]))
+        self.assertEqual(slot_io.restore(*args, "RESTORE 2"), result)
+        self.assertEqual(stamps, {p:p.stat().st_mtime_ns for p in stamps})
+        self.assertFalse(version.exists())
+        run = slot_io._read(folder / "account-latest.json")
+        history = folder / "account-files" / run
+        before = slot_io._read(history / "before.json")
+        after = slot_io._read(next(history.glob("after-*.json")))["files"]
+        self.assertEqual(set(before), {common.name, version.name, social.name})
+        self.assertEqual(set(after), {common.name, profile.name, social.name})
+        for name, expected in ((common.name, self.before[common.name]), (version.name, b"starting version")):
+            self.assertEqual((folder / "blobs" / before[name]).read_bytes(), expected)
+        for p in stamps:
+            self.assertEqual((folder / "blobs" / after[p.name]).read_bytes(), p.read_bytes())
+        slot_io.mount(*args, "MOUNT 2")
+        self.assertEqual(slot_io.restore(*args, "RESTORE 2")["status"], "unchanged")
+        self.assertNotEqual(slot_io._read(folder / "account-latest.json"), run)
+        self.assertEqual(slot_io._read(history / "before.json"), before)
+
+    def test_legacy_restore_reports_unavailable_and_archives_observation(self):
+        args = self.vault, self.remote, 1
+        folder = slot_io.import_slot(*args).parent
+        self.assertEqual(slot_io.restore(*args, "RESTORE 1")["status"], "baseline_unavailable")
+        slot_io.mount(*args, "MOUNT 1")
+        path = slot_io._lease_path(self.remote, 1)
+        old = slot_io._read(path)
+        del old["account_history"]
+        slot_io._json(path, old)
+        result = slot_io.restore(*args, "RESTORE 1")
+        self.assertEqual(result, dict(status="baseline_unavailable", changed=[], added=[], removed=[]))
+        history = folder / "account-files" / slot_io._read(folder / "account-latest.json")
+        self.assertIsNone(slot_io._read(history / "before.json"))
+        after = slot_io._read(next(history.glob("after-*.json")))["files"]
+        self.assertEqual((folder / "blobs" / after["CommonSslSave.cfg"]).read_bytes(),
+                         self.before["CommonSslSave.cfg"])

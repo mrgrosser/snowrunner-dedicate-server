@@ -1,4 +1,4 @@
-# SnowRunner Dedicated Server experimental Windows client 0.3.1
+# SnowRunner Dedicated Server experimental Windows client 0.3.2
 
 ### Canonical campaign trial
 
@@ -33,6 +33,8 @@ Slot 1 uses `CompleteSave.cfg`. Slots 2–4 use suffixes 1–3. A save card and 
 To reconstruct after a server restart, use **copy** with `--workspace return-test` and the same enrollment and original slot. Use **pull** with that workspace to inspect the server's supported fields on the fresh template. The independent directory preserves the first working copy. Gameplay requires a matching fingerprint for the opaque native campaign fields and slot sidecars. For example, an older template can still contain equipment that the player sold. That template can show the updated balance in a detached inspection, but mounting it or using it to publish another sale is blocked. Use the retained gameplay-derived copy for a playable return.
 
 For a profile created by 0.3.0, **attest** accepts `--manifest <previously captured file-hashes.json>` alongside the original slot and kit. The private JSON object maps every selected filename to its SHA-256 from the independently retained accepted gameplay capture. The local files must match that manifest, and the source digest must match the last accepted version in Docker. If that evidence is unavailable, the legacy profile remains available for detached inspection.
+
+Version 0.3.2 also preserves private before/after evidence for four account-wide files retail wrote in the trial. **Restore** reports changes to `CommonSslSave.cfg`, `GameVersionSave.cfg`, `user_profile.cfg` and `user_social_data.cfg`. These files sit outside the four campaign slots. The client leaves the active account files under Steam and retail control. Check them against the remote copy before re-enabling Cloud if any changed.
 
 ### Automatic shared Black River campaign
 

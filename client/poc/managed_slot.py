@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import stat
 import tempfile
@@ -217,10 +218,9 @@ def _hashes(folder, slot):
     return {name: _digest(p) for name, p in _files(folder, slot).items()}
 
 
-def _store(folder, source, slot):
-    """Copy native files by content, then verify a second traversal of the source."""
+def _store_files(folder, files):
     manifest = {}
-    for name, p in _files(source, slot).items():
+    for name, p in files.items():
         raw = p.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         dest = folder / "blobs" / digest
@@ -229,9 +229,69 @@ def _store(folder, source, slot):
         if _digest(dest) != digest:
             raise ValueError("A stored slot backup failed integrity verification")
         manifest[name] = digest
+    return manifest
+
+
+def _store(folder, source, slot):
+    """Copy native files by content, then verify a second traversal of the source."""
+    manifest = _store_files(folder, _files(source, slot))
     if manifest != _hashes(source, slot):
         raise ValueError("Source files changed while making a verified copy")
     return manifest
+
+
+_ACCOUNT_FILES = ("CommonSslSave.cfg", "GameVersionSave.cfg", "user_profile.cfg", "user_social_data.cfg")
+
+
+def _account_files(remote):
+    files = {}
+    for name in _ACCOUNT_FILES:
+        path = remote / name
+        if os.path.lexists(path):
+            if not stat.S_ISREG(_plain(path).st_mode):
+                raise ValueError("Unexpected account-wide save entry")
+            files[name] = path
+    return files
+
+
+def _account_snapshot(folder, remote):
+    manifest = _store_files(folder, _account_files(remote))
+    if manifest != {name: _digest(p) for name, p in _account_files(remote).items()}:
+        raise ValueError("Account-wide saves changed during capture")
+    return manifest
+
+
+def _account_start(folder, remote=None):
+    # An older active lease has no trustworthy pre-mount observation.
+    baseline = None if remote is None else _account_snapshot(folder, remote)
+    history = folder / "account-files"
+    history.mkdir(exist_ok=True)
+    run = secrets.token_hex(16)
+    (history / run).mkdir()
+    _json(history / run / "before.json", baseline)
+    return run
+
+
+def _account_result(folder, remote, run):
+    result = dict(status="baseline_unavailable", changed=[], added=[], removed=[])
+    if run is None:
+        return result
+    if not isinstance(run, str) or not re.fullmatch(r"[0-9a-f]{32}", run):
+        raise ValueError("Invalid account-wide save history reference")
+    history = folder / "account-files" / run
+    before = _read(history / "before.json")
+    after = _account_snapshot(folder, remote)
+    if before is not None:
+        result["changed"] = sorted(n for n in before.keys() & after.keys() if before[n] != after[n])
+        result["added"] = sorted(after.keys() - before.keys())
+        result["removed"] = sorted(before.keys() - after.keys())
+        result["status"] = "changed" if result["changed"] or result["added"] or result["removed"] else "unchanged"
+    # An interrupted restore can be retried after another account-level write.
+    # Retain each distinct post-lease observation and the bytes behind its hashes.
+    observed = hashlib.sha256(json.dumps(after, sort_keys=True).encode()).hexdigest()
+    _json(history / ("after-" + observed + ".json"), dict(files=after, result=result))
+    _json(folder / "account-latest.json", run)
+    return result
 
 
 def _apply(folder, target, slot, before, after):
@@ -347,6 +407,7 @@ def mount(vault, remote, slot, confirmation, *, ticket=None):
                     raise ValueError("Managed files or gameplay ticket changed after server preparation")
             mtimes = {name:p.stat().st_mtime_ns for name,p in _files(remote,slot).items()}
             lease = dict(phase="mounting", owner=_owner(folder), managed=managed, original_mtimes=mtimes)
+            lease["account_history"] = _account_start(folder, remote)
             if ticket is not None:
                 lease["ticket"] = ticket
             _json(_lease_path(remote, slot), lease)
@@ -371,7 +432,11 @@ def restore(vault, remote, slot, confirmation):
         if lease is None:
             if _hashes(remote, slot) != original:
                 raise ValueError("No active lease; the personal slot has since changed")
-            return
+            latest = folder / "account-latest.json"
+            return _account_result(folder, remote, _read(latest) if latest.is_file() else None)
+        if "account_history" not in lease:
+            lease["account_history"] = _account_start(folder)
+            _json(_lease_path(remote, slot), lease)
         if lease["phase"] == "mounted":
             captured = _store(folder, remote, slot)
             # Preserve even a damaged game-authored save before giving the slot back.
@@ -397,4 +462,6 @@ def restore(vault, remote, slot, confirmation):
         if lease["phase"] == "restoring" and lease.get("ticket") is not None:
             receipt = {k: lease[k] for k in ("ticket", "managed", "captured")}
             _json(folder / "canonical-gameplay.json", receipt)
+        result = _account_result(folder, remote, lease["account_history"])
         _lease_path(remote, slot).unlink()
+        return result

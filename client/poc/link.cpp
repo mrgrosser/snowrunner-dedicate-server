@@ -411,7 +411,7 @@ bool heartbeat(Link& link, const std::string& level) {
         link.assigned_level = target;
         link.world_revision = revision;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.3.1 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.3.2 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
