@@ -12,7 +12,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-VERSION = "0.2.14"
+VERSION = "0.3.0"
 LOADER = "0fe291f24e3a15ea942fab8756e1fa89b4a8860ace1db604cfbfad5401a51e05"
 
 

@@ -411,7 +411,7 @@ bool heartbeat(Link& link, const std::string& level) {
         link.assigned_level = target;
         link.world_revision = revision;
         link.clock_offset_ms = remote_ms - start_wall - static_cast<long long>(elapsed / 2);
-        auto capabilities = link.request("SRM1", level, "0.2.14 unknown 26218478");
+        auto capabilities = link.request("SRM1", level, "0.3.0 unknown 26218478");
         link.full_pose = link.managed && target == level && capabilities == "ok full_pose";
     }
     return accepted;
@@ -438,6 +438,12 @@ DWORD WINAPI run(void*) {
         wchar_t path[32768]{};
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", path, 32768)) return 0;
         auto dir = fs::path(path) / "SnowRunnerDedicatedPOC";
+        wchar_t scope[65]{};
+        auto size = GetEnvironmentVariableW(L"SNOWRUNNER_CANONICAL_SCOPE", scope, 65);
+        if (size) {
+            if (size != 64 || !std::regex_match(scope, std::wregex(L"[0-9a-f]{64}"))) return 0;
+            dir = dir / "canonical" / scope / "runtime";
+        }
         wchar_t game[32768]{};
         if (!GetModuleFileNameW(nullptr, game, 32768) || _wcsicmp(fs::path(game).filename().c_str(), L"SnowRunner.exe")) return 0;
         WSADATA winsock{};

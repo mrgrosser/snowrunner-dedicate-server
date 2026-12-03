@@ -17,7 +17,7 @@ from pathlib import Path
 
 from join_world import install as stage_world, slot_files
 
-VERSION = "0.2.14"
+VERSION = "0.3.0"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -386,6 +386,11 @@ def enable_steam_start(home, cfg):
 def run(args):
     home = Path(os.environ["LOCALAPPDATA"]) / "SnowRunnerDedicatedPOC"
     kit = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
+    if args.action == "canonical":
+        from canonical_client import run as canonical_run
+        return canonical_run(args, home)
+    if (home / "canonical-active.json").exists() and args.action not in ("prepare-steam", "diagnose", "worlds"):
+        raise ValueError("Restore the active managed campaign before running another client operation.")
     if args.action == "prepare-steam":
         from auto_lifecycle import prepare_and_launch
         try:
@@ -580,6 +585,13 @@ def main():
     subs = parser.add_subparsers(dest="action", required=True)
     preflight = subs.add_parser("prepare-steam", help="Prepare the enrolled map before Steam starts the game")
     preflight.add_argument("command", nargs=argparse.REMAINDER)
+    canonical = subs.add_parser("canonical", help="Import and play a verified working copy of an existing campaign")
+    canonical.add_argument("operation", choices=("slots", "copy", "seed", "import", "pull", "publish", "mount", "restore", "status"))
+    canonical.add_argument("--slot", choices=range(1, 5), type=int)
+    canonical.add_argument("--remote", type=Path, help="Source account's 1465360/remote directory")
+    canonical.add_argument("--kit", type=Path, help="Directory with the private enrollment, certificate and invitation")
+    canonical.add_argument("--workspace", help="Select a separate private working copy for this enrollment")
+    canonical.add_argument("--confirm", help="Explicit MOUNT N or RESTORE N authorization")
     for name in ("connect", "worlds"):
         action = subs.add_parser(name, help="Choose and join a world" if name == "connect" else "List accessible worlds")
         action.add_argument("--host", help="Connect to this address using your enrolled certificate")

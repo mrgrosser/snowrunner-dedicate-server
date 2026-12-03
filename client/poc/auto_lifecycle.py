@@ -85,6 +85,12 @@ def prepare_and_launch(home, command):
     if (not command or Path(command[0]).resolve(strict=True) != executable or
             os.environ.get("SteamAppId") != "1465360"):
         raise ValueError("Use the launch option printed by Setup in SnowRunner's Steam properties.")
+    from canonical_client import launch_scope
+    managed = launch_scope(home)
+    if managed:
+        return launch_game(executable, command, managed)
+    if not (home / "automatic-world.json").exists() and not (home / "pickup-permit.json").exists():
+        return launch_game(executable, command)
     cfg = settings(home)
     permit = json.loads((home / "pickup-permit.json").read_bytes())
     if not enabled(home, permit) or cfg["world"] != permit["world"] or cfg["player"] != permit["player"]:
@@ -105,10 +111,17 @@ def prepare_and_launch(home, command):
             "Your parked trucks are ready. Click OK, wait for Steam to show Play again, "
             "then click Play to open the updated campaign.", "SnowRunner shared campaign", 0x40)
         return 0
+    return launch_game(executable, command)
+
+
+def launch_game(executable, command, managed=None):
     # Restore the normal Windows DLL search path for Steam's child game.
     if not ctypes.windll.kernel32.SetDllDirectoryW(None):
         raise ctypes.WinError()
     # PyInstaller prepends its extraction directory to the environment. The
     # game and future witness are independent processes with their own lifetime.
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    env.pop("SNOWRUNNER_CANONICAL_SCOPE", None)
+    if managed:
+        env["SNOWRUNNER_CANONICAL_SCOPE"] = managed
     return subprocess.run([str(executable), *command[1:]], cwd=Path.cwd(), env=env).returncode

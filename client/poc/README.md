@@ -1,4 +1,36 @@
-# SnowRunner Dedicated Server experimental Windows client 0.2.14
+# SnowRunner Dedicated Server experimental Windows client 0.3.0
+
+### Canonical campaign trial
+
+Use the separate canonical lab enrollment for this trial. Each account keeps its original campaign and a detached working copy. Steam Cloud must finish syncing before the trial. Record the original per-game Cloud setting and Steam launch options. Close SnowRunner. Install the new client with `SnowRunnerClient.exe install --game-bin "<SnowRunner Sources\Bin directory>"`. In Steam's launch options use `"<SnowRunner Sources\Bin directory>\PickupWitness.exe" prepare-steam %command%`. A mounted slot selects the canonical runtime when Steam launches the game.
+
+In PowerShell, run the following from the extracted client folder. Replace the kit directory and slot number with your own. Keep the private vault on the same Windows account until restoration is complete.
+
+```powershell
+$kit = '<private enrollment directory>'
+$slot = 2
+.\SnowRunnerClient.exe canonical slots
+.\SnowRunnerClient.exe canonical copy --kit $kit --slot $slot
+```
+
+For the first player, give the administrator the source digest printed by **copy**. The signed-in administrator submits the world name, enrollment name and digest as `world`, `player` and `source_sha256` to `POST /api/campaign/approve-seed`. Run **seed** once to establish the world's initial progression. Each later enrollment uses **import** instead of **seed**. Both commands accept `--kit $kit --slot $slot`. Keep the kit's public certificate, enrollment and invitation together. The service receives supported structured fields. The private save bytes remain on Windows.
+
+1. Verify Steam reports the original save up to date. Disable Steam Cloud for SnowRunner and exit Steam completely. Mount with the exact confirmation below. For this trial the working campaign must load Black River.
+2. Start Steam, click **Play**, join the canonical world by its project code, and select **Load Game** and the same slot. Keep Cloud disabled. Perform a supported gameplay change, wait for autosave, exit the game normally, then exit Steam.
+3. Restore before publishing. The client captures the gameplay files and verifies the original campaign contents during restoration. If interrupted, close Steam and use **restore** again while Cloud is disabled. On a partial mount, **restore** cancels the switch. If a file differs from both recorded versions the client stops for recovery.
+4. Check restored hashes and Steam Cloud status for any outstanding conflict before re-enabling Cloud. Keep Cloud off if a conflict or an unexplained change remains. Preserve the existing progression when resolving it. Use **publish** on the detached working copy. Use **pull** to reconcile its supported fields before another mounted visit.
+
+```powershell
+.\SnowRunnerClient.exe canonical mount --kit $kit --slot $slot --confirm "MOUNT $slot"
+# After gameplay, with SnowRunner and Steam both closed
+.\SnowRunnerClient.exe canonical restore --slot $slot --confirm "RESTORE $slot"
+.\SnowRunnerClient.exe canonical publish --kit $kit --slot $slot
+.\SnowRunnerClient.exe canonical pull --kit $kit --slot $slot
+```
+
+Slot 1 uses `CompleteSave.cfg`. Slots 2–4 use suffixes 1–3. A save card and the files in Steam's folder can disagree. **slots** reports what the files support and flags inconsistencies. Read-only personal import can use a valid campaign from another map. Gameplay mounting currently requires a Black River template. Truck inventories with different ownership counts require additional verification. [Field coverage and limits](../../ARCHITECTURE.md#campaign-ownership-and-import)
+
+To reconstruct after a server restart, use **copy** with `--workspace return-test` and the same enrollment and original slot. Use **pull** with that workspace to apply the server's current profile and discoveries to the fresh template. The independent working directory preserves the first working copy and its gameplay files. Use the same workspace option on a subsequent **mount**. Unknown fields, equipment and sidecars come from whichever template you copied.
 
 ### Automatic shared Black River campaign
 
