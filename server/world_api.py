@@ -5,6 +5,7 @@ import re
 import secrets
 import time
 
+import entry_descriptor
 from checkpoint import validate_target
 from session_codes import SessionCodes
 from world_store import dispatch
@@ -13,7 +14,7 @@ from world_snapshot import PROTOCOL_VERSIONS, player_id
 
 ROUTES = {"/worlds":"GET", "/world-session":"POST", "/world-session/leave":"POST",
           "/vehicles/unbind":"POST", "/vehicles/register":"POST", "/vehicles/checkpoint":"GET POST", "/peers":"GET",
-          "/world-snapshot":"GET", "/persistent-world":"GET", "/vehicles":"GET",
+          "/world-snapshot":"GET", "/persistent-world":"GET", "/vehicles":"GET", "/campaign-entry-map":"GET",
           "/world-session/switch":"POST", "/world-session/code":"POST"}
 
 
@@ -47,6 +48,9 @@ class WorldAPI:
                 PRIMARY KEY(enrollment,request_digest)) WITHOUT ROWID""")
             runtime.db.execute("""CREATE TABLE IF NOT EXISTS vehicle_registry_revisions
                 (world TEXT PRIMARY KEY, revision INTEGER NOT NULL)""")
+            runtime.db.execute("""CREATE TABLE IF NOT EXISTS campaign_entry_bindings (
+                world TEXT NOT NULL, identity TEXT NOT NULL, vehicle TEXT NOT NULL,
+                PRIMARY KEY(world,identity)) WITHOUT ROWID""")
             columns = {row[1] for row in runtime.db.execute("PRAGMA table_info(registered_vehicles)")}
             for column, definition in (
                 ("world_revision", "INTEGER NOT NULL DEFAULT 0"),
@@ -304,6 +308,12 @@ class WorldAPI:
             world = self.resolve(player, headers.get("X-Session",""))
             if headers.get_all("X-World") != [world]:
                 raise Conflict("Wrong world")
+            if path == "/campaign-entry-map":
+                grant = self.selected[player]
+                if grant["protocol_version"] != 2 or "code_digest" not in grant.get("startup_request", {}):
+                    raise PermissionError("Campaign entry requires project-code admission")
+                level = dispatch(r.db, {"op":"get","world":world})["state"]["active_map"]
+                return entry_descriptor.entry(r, world, level, player_id(player, key))
             if path in ("/persistent-world", "/vehicles"):
                 if self.selected[player]["protocol_version"] != 2:
                     raise Conflict("registry_requires_protocol_2")
@@ -353,6 +363,8 @@ class WorldAPI:
         if dispatch(r.db, {"op":"get","world":world})["state"]["active_map"] != level:
             raise Conflict("Vehicle belongs to another map")
         with r.db:
+            if not entry_descriptor.can_register(r, world, owner, identity):
+                raise Conflict("Projected vehicle belongs to another enrollment")
             vehicle = secrets.token_hex(16)
             inserted = r.db.execute("""INSERT INTO registered_vehicles
                 (vehicle,world,owner,player,identity,level,anchor,public_owner)

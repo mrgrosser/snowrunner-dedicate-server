@@ -10,7 +10,7 @@ from manager import replace, request, settings
 from witness_pickup import campaign_scope, read_state
 
 
-def reconcile(snapshot, inventory, cfg, level, native_ids, active):
+def reconcile(snapshot, inventory, cfg, level, native_ids, active, projection=None):
     for response in (snapshot, inventory):
         if (response["world"] != cfg["world"] or response["level"] != level or
                 response["full"] is not True or response["boot_id"] != snapshot["boot_id"]):
@@ -44,6 +44,10 @@ def reconcile(snapshot, inventory, cfg, level, native_ids, active):
                 role = "own_unlocated"
         else:
             role = "other_owner_online" if row["owner_id"] in online else "other_owner_offline"
+            if (projection and projection["vehicle_id"] == vehicle and projection["owner_id"] == row["owner_id"]
+                    and native_ids is not None and projection["identity"] in native_ids):
+                matched.add(projection["identity"])
+                representation = "projected_saved_descriptor"
         rows.append(dict(vehicle_id=vehicle, role=role, representation=representation))
     return dict(vehicles=rows, unmatched_saved_ck1500_count=(
         None if native_ids is None else len(native_ids - matched)))
@@ -56,6 +60,13 @@ def observe(home, permit_file, session, entry, pid):
     if cfg["player"] != permit["player"]:
         raise ValueError("Enrollment changed")
     level = permit["level"]
+    projection = None
+    receipt = home / "campaign-entry-receipt.json"
+    if receipt.is_file():
+        item = json.loads(receipt.read_bytes())
+        if (item.get("world"), item.get("player"), item.get("slot"), item.get("level"), item.get("registration")) == (
+                cfg["world"], cfg["player"], slot, level, permit["sourceRegistrationSha256"]):
+            projection = item
     path = remote / f"{slot-1}_sts_{level}.cfg"
     last_digest = native_ids = None
     fresh_until = time.monotonic() + 60
@@ -96,7 +107,7 @@ def observe(home, permit_file, session, entry, pid):
                     continue
                 active = latest.get("vehicle") if (latest.get("live_vehicle_identity_verified") and
                     valid_receipt(latest, dict(cfg, observation_id=""), level, 0, now)) else None
-                view = reconcile(snapshot, inventory, cfg, level, native_ids, active)
+                view = reconcile(snapshot, inventory, cfg, level, native_ids, active, projection)
                 report = dict(snapshot, reconciliation=view, entry_session=entry, game_pid=pid,
                               observed_level=latest["level"], captured_at_ms=now)
                 replace(home / "persistent-map.json", json.dumps(report).encode())

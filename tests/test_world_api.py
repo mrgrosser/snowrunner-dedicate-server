@@ -4,6 +4,7 @@ import http.client
 import json
 import secrets
 import ssl
+import struct
 import sys
 import tempfile
 import threading
@@ -98,6 +99,105 @@ class WorldAPITest(unittest.TestCase):
         self.assertEqual(self.request(route, request(public), player="reader")["world"], "second")
         with patch("session_codes.time.time", return_value=public["expires_at"]):
             self.request(route, request(public), status=404)
+
+    def campaign_entry_fixture(self):
+        guid = b"{00000000-0000-0000-0000-000000000001}\0"
+        identity = hashlib.sha256(guid).hexdigest()[:16]
+        native = dict(self.native, identity=identity)
+        owner = self.request("/world-session", dict(world="second", protocol_versions=[2]))
+        vehicle = self.request("/vehicles/register", native, session=owner)["vehicle"]
+        target = dict(self.target, identity=identity)
+        self.request("/vehicles/checkpoint", dict(expected_revision=0, target=target), session=owner, vehicle=vehicle)
+        self.request("/world-session/leave", {}, session=owner)
+        code = self.runtime.world_api.codes.issue("second", "private", "reader", 600)["code"]
+        guest = self.request("/world-session/code", dict(code=code, request_id=secrets.token_hex(16)), player="reader")
+        binding = dict(vehicle_id=vehicle, owner_id=owner["player_id"], identity=identity, checkpoint_revision=1)
+        blob = bytearray(4639)
+        blob[:8] = b"SRBRPK1\0"
+        model = b"\x11\x00chevrolet_ck1500\0"
+        prefix = model + b"\x01\x00\x00\x27\x00" + guid
+        blob[40:40+len(prefix)] = prefix
+        struct.pack_into("<16f", blob, 40+len(model)+int(target["anchor"]), 1,0,0,0,0,1,0,0,0,0,1,0,1,2,3,1)
+        folder = self.cfg.data / "campaign-entry" / "second"
+        folder.mkdir(parents=True)
+        digest = hashlib.sha256(blob).hexdigest()
+        (folder / (digest + ".bin")).write_bytes(blob)
+        manifest = dict(world="second", level=self.level, source_sha256="c"*64, descriptor_sha256=digest,
+                        recipients=[guest["player_id"]], bindings=[binding])
+        manifest_path = folder / "manifest.json"
+        manifest_path.write_text(json.dumps(manifest))
+        return guest, manifest_path, manifest, native
+
+    def test_campaign_entry_code_recipient_and_persistent_collision_guard(self):
+        guest, manifest_path, manifest, native = self.campaign_entry_fixture()
+        endpoint = "/campaign-entry-map"
+        binding = manifest["bindings"][0]
+        kwargs = dict(session=guest, player="reader")
+        self.request(endpoint, status=401)
+        self.request("/vehicles/register", native, status=409, **kwargs)
+        record = self.request(endpoint, **kwargs)
+        self.assertEqual(record["bindings"], [dict(binding, anchor="1488", position=[1,2,3],
+                                                    orientation=self.target["orientation"])])
+        self.assertEqual(record["descriptor_sha256"], manifest["descriptor_sha256"])
+        self.assertNotIn("recipients", record)
+        self.request("/world-session/leave", {}, **kwargs)
+        regular = self.request("/world-session", dict(world="second", protocol_versions=[2]), player="reader")
+        self.request(endpoint, session=regular, player="reader", status=403)
+        invite = self.runtime.world_api.codes.issue("second", "private", "driver", 600)["code"]
+        owner = self.request("/world-session/code", dict(code=invite, request_id=secrets.token_hex(16)))
+        self.request(endpoint, session=owner, status=403)
+        self.assertEqual(self.request("/vehicles/register", native, session=owner)["vehicle"], binding["vehicle_id"])
+        manifest_path.unlink()
+        self.stop()
+        self.start()
+        again = self.request("/world-session", dict(world="second", protocol_versions=[2]), player="reader")
+        self.request("/vehicles/register", native, session=again, player="reader", status=409)
+        count, = self.runtime.db.execute("SELECT COUNT(*) FROM registered_vehicles WHERE world='second'").fetchone()
+        self.assertEqual(count,1)
+
+    def test_campaign_entry_checks_revision_payload_and_ambiguity(self):
+        guest, path, original, native = self.campaign_entry_fixture()
+        ref = original["bindings"][0]
+        kwargs = dict(session=guest, player="reader")
+        endpoint = "/campaign-entry-map"
+        for change in ({"bindings":[dict(ref,checkpoint_revision=2)]}, {"bindings":[ref,ref]},
+                       {"bindings":[dict(ref,owner_id="a"*32)]}, {"world":"first"}, {"level":"wrong"},
+                       {"recipients":original["recipients"]*2}, {"source_sha256":"../../secrets"}):
+            path.write_text(json.dumps(dict(original, **change)))
+            self.request(endpoint, status=400, **kwargs)
+        blob_path = path.with_name(original["descriptor_sha256"]+".bin")
+        raw = blob_path.read_bytes()
+        for bad in (b"", raw[:-1], bytes(16385), raw[:-10] + b"corruption", raw[:1600]+bytes(64)+raw[1664:]):
+            digest = hashlib.sha256(bad).hexdigest()
+            # A wrong expected content hash must fail even when the header and anchor still match.
+            expected = original["descriptor_sha256"] if bad.endswith(b"corruption") else digest
+            path.with_name(expected+".bin").write_bytes(bad)
+            path.write_text(json.dumps(dict(original,descriptor_sha256=expected)))
+            self.request(endpoint,status=400,**kwargs)
+        path.unlink()
+        self.request(endpoint, status=404, **kwargs)
+        self.request("/vehicles/register", native, **kwargs)
+        blob_path.write_bytes(raw)
+        path.write_text(json.dumps(original))
+        self.request(endpoint, status=400, **kwargs)
+        self.request("/vehicles/register", native, status=409, **kwargs)
+
+    def test_campaign_entry_reenrollment_does_not_inherit_source_or_recipient_access(self):
+        guest, path, manifest, native = self.campaign_entry_fixture()
+        endpoint = "/campaign-entry-map"
+        self.request(endpoint, session=guest, player="reader")
+        self.runtime.revoke("reader")
+        self.keys["reader"] = bytes.fromhex(self.runtime.enroll("reader")["key"])
+        self.request(endpoint, session=guest, player="reader", status=401)
+        code = self.runtime.world_api.codes.issue("second", "private", "reader", 60)["code"]
+        new = self.request("/world-session/code", dict(code=code, request_id=secrets.token_hex(16)), player="reader")
+        self.request(endpoint, session=new, player="reader", status=403)
+        path.write_text(json.dumps(dict(manifest, recipients=[new["player_id"]])))
+        self.runtime.revoke("driver")
+        self.keys["driver"] = bytes.fromhex(self.runtime.enroll("driver")["key"])
+        self.request(endpoint, session=new, player="reader", status=403)
+        grant = self.request("/world-session", dict(world="second", protocol_versions=[2]))
+        self.request("/vehicles/register", native, session=grant, status=409)
 
     def test_project_code_switch_requires_title_and_retries_with_predecessor(self):
         grant = self.request("/world-session", dict(world="first", if_idle=True,
