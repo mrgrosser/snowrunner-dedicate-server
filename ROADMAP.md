@@ -1,5 +1,9 @@
 # Development roadmap
 
+## Native admission before vehicle control
+
+The next acceptance gate is a licensed client with a game-issued local peer in an independently coordinated session, a recognized authorized remote participant and observable teardown. Status is **open**. Stock reference evidence now distinguishes actual gameplay membership from lobby and social-history events. [Admission gate](docs/native-session-admission.md#smallest-acceptance-test)
+
 ## Shared campaign milestones
 
 The independent receiver can resolve an online owner's explicitly bound truck to a distinct loaded chassis in Black River. SHARED-3 still requires a native peer for the authorized driver, control of that chassis under the game's simulation and visible motion on the other client. [December 4 experiment](docs/vehicle-driver-authority.md#independent-driver-lookup)

@@ -1,5 +1,10 @@
 # Resume here
 
+## Native session admission comes first
+
+1. Exercise a supported gameplay-host runtime or client adapter through the retail join flow in the isolated lab. Record Docker authentication and the game's own local-peer assignment for the same licensed process and session.
+2. After local admission, test one authorized remote participant and teardown. Use the in-world gameplay join signal and track guest readiness separately. Only then resume the truck-control tasks below. [Evidence, architecture options and test procedure](docs/native-session-admission.md)
+
 ## Live multiplayer priority
 
 1. Prioritize the existing parked CK1500. Stock co-op has established a guest can drive it, that the host sees motion, and that it persists after the guest leaves. Follow the [authority and evidence record](docs/vehicle-driver-authority.md).

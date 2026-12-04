@@ -1,5 +1,9 @@
 # Persistent multiplayer world
 
+**December 4, native session admission.** Verified the source and lifetime of the joining client's local node ID in all three shipped variants. The stock gameplay HUD distinguishes another admitted user from the local user. Reanalysis of the licensed reference found a Docker-authenticated host and a stock guest in the same run, with no record linking the guest's native node to a Docker enrollment. Independent native admission remains open. [Architecture trials and evidence](docs/native-session-admission.md)
+
+All 179 baseline tests and two new social-history controls passed. The installed 0.3.3 files and frozen release matched their recorded hashes. All 30 development-PC Steam files and cache hashes matched, Cloud was enabled, and no slot lease was active.
+
 **December 4, client 0.3.3 retail acceptance.** Steam launched ordinary single-player, a private stock co-op host and the approved managed slot on the licensed development PC. After the trial, all 30 local files matched the pretrial hashes, the slot lease was released, and Steam Cloud displayed **Up to date**. The full regression suite passed 179 tests. [Retail evidence and scope](docs/client-033-retail-acceptance.md)
 
 **December 4, independent driver lookup.** The isolated Linux service bound a synthetic driver to its registered CK1500. A licensed Windows receiver loaded a verified slot 2 working copy and resolved that binding to a distinct parked chassis. The first live survey found the truck outside the receiver's active physics world. Its game log produced no matching fresh replication or load event during this attempt. No conventional player host participated. [Experiment and evidence limits](docs/vehicle-driver-authority.md#independent-driver-lookup)

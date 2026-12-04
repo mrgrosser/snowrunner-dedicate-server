@@ -1,5 +1,7 @@
 # SnowRunner Dedicated Server
 
+**Native session admission is open.** In stock co-op, the joining game client receives its local node ID through a join callback. The host's in-world join message follows remote gameplay user registration. The independent Linux service has yet to produce this native session or peer. The next test ends at membership and teardown, before vehicle control. [Admission findings and acceptance test](docs/native-session-admission.md)
+
 **December 4 driver integration.** A licensed development client loaded the exact CK1500 assigned to an online driver by the isolated Linux service. A receiver-side experiment identified that physical truck while the local player controlled a different truck. The target had no registered listener in the local player's physics world. Native driving authority and two-way movement remain open. [Driver integration results](docs/vehicle-driver-authority.md#independent-driver-lookup)
 
 A proof of concept for a persistent SnowRunner multiplayer campaign. The goal is for licensed players to join by code, bring an existing profile, drive and complete objectives together, park, and return after everyone disconnects. The Linux service must retain the campaign through a restart without a conventional player host. Each Windows game still runs its own simulation.
