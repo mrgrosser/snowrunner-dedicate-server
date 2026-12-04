@@ -59,6 +59,20 @@ def verify_protocols(targets, client):
     connection = ScriptModule(targets[CONNECTION])
     owner = "MrNetworkConnectionManager"
     member = connection.members[owner]
+    # Peer identities belong to this connection's current node table and expire
+    # with the connection. A durable save or project vehicle ID cannot supply one.
+    nodes = (10, member["nodes"][2])
+    current_id = member["currentNodeId"][2]
+    if connection.body(owner, "GetNetId") != [(7, 0), (10, current_id), (18, 1)]:
+        raise ValueError("Local network identity accessor changed")
+    joined = connection.body(owner, "HandleNodeConnected")
+    left = connection.body(owner, "HandleNodeDisconnected")
+    reset = connection.body(owner, "ClearState")
+    if (not has(joined, [(7, 1), (7, 0), nodes, (66, 0)]) or
+            not has(left, [(7, 0), nodes, (4, 1), (13, connection.foreign["array", "Remove"])]) or
+            not has(reset, [(7, 0), nodes, (4, 0), (13, connection.foreign["array", "Clear"])]) or
+            not has(reset, [(4, -1), (7, 0), (60, current_id)])):
+        raise ValueError("Connection-scoped node admission, departure or identity reset changed")
     init = connection.body(owner, "Init")
     host = (10, member["host"][2])
     protocol = (10, member["clientProtocol"][2])

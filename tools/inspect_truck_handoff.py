@@ -3,6 +3,8 @@ import argparse
 from pathlib import Path
 import zipfile
 
+from inspect_remote_truck import inspect as script_calls
+from inspect_retained_ownership import check as check_existing_entity
 from inspect_truck_pose_paths import ScriptModule, has
 from inspect_truck_scripts import fields, modules
 
@@ -28,6 +30,93 @@ def check_claims(m):
         for identity in ("globalId", "ownerPeerId", "instanceOwnerPeerId"):
             if has(code, [(7, 0), (60, field(identity))]):
                 raise ValueError("Claim callback directly changes an identity field")
+
+
+def _find_once(code, pattern):
+    sites = [i for i in range(len(code)) if code[i:i+len(pattern)] == pattern]
+    if len(sites) != 1:
+        raise ValueError("Expected one matching decision edge")
+    return sites[0]
+
+
+def check_claim_decision(m):
+    cls = "MrNetEntityManager"
+    members = m.members[cls]
+    code = m.body(cls, "ResolveOwnership")
+    read = [(4, -1), (7, 2), (7, 0), (10, members["ownershipTable"][2]), (71, 0)]
+    lookup = _find_once(code, read) + len(read)
+    if code[lookup][0] != 59:
+        raise ValueError("Claim table result is not retained")
+    incumbent = (7, code[lookup][1])
+    check = _find_once(code, [incumbent, (4, -1), (48, 7)])
+    compare_peer = _find_once(code, [incumbent, (7, 1), (48, 7)])
+    merged = compare_peer + 3
+    if (check <= lookup or code[check+3:compare_peer] != [(25, merged), (2, 0)]
+            or code[merged][0] != 59):
+        raise ValueError("Unclaimed or same-peer decision changed")
+    decision = (7, code[merged][1])
+    write = [(7, 2), (7, 1), (7, 0), (4, 2), (13, members["SetTruckAsOwned"][2])]
+    call = _find_once(code, write)
+    notify = _find_once(code, [decision, (7, 1), (7, 0), (10, members["ownershipSyncObject"][2]),
+                               (4, 2), (13, m.foreign["TruckOwnershipSyncObject", "SendOwnerShipRequestResultToClient"])])
+    guard = _find_once(code, [decision, (22, notify-1)])
+    if (not merged < guard < call < notify or code[notify-1][0] != 1
+            or [op for op,arg in code if op in (13, 69, 70)] != [13, 13]):
+        raise ValueError("Denial no longer skips the only ownership write before reporting the result")
+
+
+def check_authority_context(data):
+    cls = "MrNetEntityManager"
+    m = ScriptModule(data)
+    records = list(fields(data))
+    imports = [m.strings[dict(fields(v))[1]] for k,v in fields(dict(records)[4]) if k == 1]
+    methods = [v for k,v in records if k == 8]
+    def constants(method):
+        index = m.members[cls][method][4]
+        return [dict(fields(v)) for k,v in fields(methods[index]) if k == 4]
+    consts = constants("Init")
+
+    def imported_type(index):
+        c = consts[index]
+        t = m.types[c[6]]
+        if c[1] != 5 or t[1] != 4:
+            raise ValueError("Expected an imported object type")
+        return imports[dict(fields(t[9]))[1]]
+
+    init = m.body(cls, "Init")
+    slots = m.members[cls]
+    require(init, [(8, 0), (4, 0), (13, m.globals["GetAppMode"]), (4, 0),
+                   (13, m.foreign["ApplicationMode", "GetSyncObjectHolder"]), (59, -1)],
+            "Ownership context no longer originates in the current application mode")
+    lookup = _find_once(init, [(7, -1), (4, 1), (13, m.foreign["SyncObjectHolder", "GetSyncObject"])]) + 3
+    if (init[lookup][0] != 53 or imported_type(init[lookup][1]) != "TruckOwnershipSyncObject" or
+            init[lookup+1:lookup+3] != [(7, 0), (60, slots["ownershipSyncObject"][2])]):
+        raise ValueError("Manager no longer retains the holder's typed ownership object")
+    role = _find_once(init, [(7, 0), (10, slots["ownershipSyncObject"][2])]) + 2
+    if (init[role][0] != 54 or imported_type(init[role][1]) != "TruckOwnershipMaster"
+            or init[role+1:role+3] != [(7, 0), (60, slots["isMaster"][2])]):
+        raise ValueError("Master role no longer comes from the retained ownership object's dynamic type")
+    require(init[role+3:], [(7, 0), (4, 0), (13, slots["SubscribeSyncObject"][2])],
+            "Manager no longer subscribes after selecting its authority context")
+    subscriptions = m.body(cls, "SubscribeSyncObject")
+    handlers = constants("SubscribeSyncObject")
+    for event, handler in (("OnOwnershipRequest", "ResolveOwnership"), ("OnOwnershipRequestResultAcquired", "FinishRequest")):
+        handler_pos = _find_once(subscriptions, [(4, slots[handler][2]), (7, 0)])
+        bind, subscribe = subscriptions[handler_pos+2:handler_pos+4]
+        event_slot = m.foreign["TruckOwnershipSyncObject", event]
+        if (subscriptions[handler_pos-5:handler_pos-3] != [(7, 0), (10, slots["ownershipSyncObject"][2])]
+                or bind[0] != 20 or subscribe[0] != 16 or handlers[subscribe[1]] != {1: 1, 2: event_slot}):
+            raise ValueError("Ownership request/result callback binding changed")
+    request = m.body(cls, "RequestTruckOwnership")
+    pending = _find_once(request, [(7, 0), (10, slots["cbSuccess"][2]), (3, 0), (48, 8)]) + 4
+    branch, fresh = request[pending]
+    if branch != 22 or not pending < fresh < len(request) or request[fresh-1] != (19, 3):
+        raise ValueError("Overlapping selection request no longer exits early")
+    for op, arg in request[pending+1:fresh-1]:
+        if op not in (1, 2, 3, 4, 6, 8) and (op, arg) != (13, m.globals.get("Log")):
+            raise ValueError("Pending selection request now has a side effect beyond debug logging")
+    check_existing_entity(data)
+    check_claim_decision(m)
 
 
 def check(bundle):
@@ -56,6 +145,7 @@ def check(bundle):
         "Selection completion no longer sets the same truck as current")
 
     check_claims(ScriptModule(assets["network.mr_net_truck"]))
+    check_authority_context(assets["network.mr_net_entity_manager"])
     em = ScriptModule(assets["network.mr_net_entity_manager"])
     cls = "MrNetEntityManager"
     for method, expected in (("FinishRequest", ["isPermitted"]), ("SetTruckAsOwned", ["peerId", "truckGlobalId"]),
@@ -91,6 +181,15 @@ def check(bundle):
     require(changed, [(7, 1), (7, 0), (60, cached)], "Game did not cache the incoming current truck")
     require(changed[store+1:], [(7, 1)] + client + [
         (4, 3), (13, game.foreign["MrNetDebugClient", "ClaimTruck"])], "New truck claim changed")
+    manager_calls = script_calls(assets["network.mr_net_entity_manager"], "MrNetEntityManager",
+                                 {"UnloadAndReleaseEntitiesOwnedByUser", "UnloadEnity", "ResetTruckOwnership"})
+    entity_calls = script_calls(assets["network.mr_net_truck"], "NetTruckEntity", {"Unload", "OnTruckReleased"})
+    if ("MrNetEntityManager.UnloadEnity" not in manager_calls["UnloadAndReleaseEntitiesOwnedByUser"]
+            or "NetTruckEntity.Unload" not in manager_calls["UnloadEnity"]
+            or "TrucksManager.DestroyTruck" not in entity_calls["Unload"]
+            or entity_calls["OnTruckReleased"] & {"NetTruckEntity.Unload", "TrucksManager.DestroyTruck"}
+            or manager_calls["ResetTruckOwnership"] & {"MrNetEntityManager.UnloadEnity", "NetTruckEntity.Unload"}):
+        raise ValueError("Review claim release and the separate owner-unload path")
 
 
 if __name__ == "__main__":
@@ -99,4 +198,4 @@ if __name__ == "__main__":
     with zipfile.ZipFile(cli.parse_args().initial_pak) as archive:
         for variant in ("release", "profile", "debug"):
             check(archive.read(f"[ssl_cache]/initial_{variant}.sslbundle"))
-            print(variant, "selection callback, current truck and global-ID claim/reset verified")
+            print(variant, "selection, master role, competing claim decision, release and distinct unload path verified")
