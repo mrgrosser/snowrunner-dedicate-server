@@ -32,10 +32,10 @@ def frame_limit(data, first_frame, limit):
     return limit
 
 
-def candidates(raw, starts=None):
+def candidates(raw, starts=None, *, model=MODEL):
     data = decode_map(raw)
     records = {}
-    for match in re.finditer(struct.pack("<H", len(MODEL)) + MODEL, data):
+    for match in re.finditer(re.escape(struct.pack("<H", len(model)) + model), data):
         start = match.end()
         if start + 2 > len(data):
             continue
@@ -48,7 +48,7 @@ def candidates(raw, starts=None):
             continue
         identity = hashlib.sha256(guid[0]).hexdigest()[:16]
         if identity in records:
-            raise ValueError("Ambiguous duplicate CK1500 identity")
+            raise ValueError("Ambiguous duplicate vehicle identity")
         frames = {}
         if starts is not None:
             starts[identity] = start

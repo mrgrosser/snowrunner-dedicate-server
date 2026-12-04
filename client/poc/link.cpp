@@ -434,10 +434,13 @@ bool send_pose(Link& link, const std::string& level, const ChassisPose& pose) {
 #ifndef SNOWRUNNER_TRANSPORT_FIXTURE
 DWORD WINAPI run(void*) {
     try {
-        SteamJsonApartment json;
+        wchar_t ordinary[2]{};
+        if (GetEnvironmentVariableW(L"SNOWRUNNER_ORDINARY_PLAY", ordinary, 2) == 1 && ordinary[0] == L'1') return 0;
         wchar_t path[32768]{};
         if (!GetEnvironmentVariableW(L"LOCALAPPDATA", path, 32768)) return 0;
         auto dir = fs::path(path) / "SnowRunnerDedicatedPOC";
+        if (fs::exists(dir / "ordinary-play")) return 0;
+        SteamJsonApartment json;
         wchar_t scope[65]{};
         auto size = GetEnvironmentVariableW(L"SNOWRUNNER_CANONICAL_SCOPE", scope, 65);
         if (size) {

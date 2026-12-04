@@ -34,6 +34,8 @@ The report gives the number of surveys containing the same chassis, the number v
 
 ## Next retail acceptance
 
+During the December 3 stock private co-op test, the host switched to a green Fleetstar so that the identified CK1500 beside the garage doors became available to the guest. The target's saved pose and orientation uniquely matched one non-driver chassis before selection. The host saw that pickup drive into view. The guest reported seeing the Fleetstar before leaving. On departure the host saw the guest badge disappear, while the pickup remained parked and its chassis ceased to be registered in the host's local physics world. These observations establish a parked-to-driven-to-parked transition under retail co-op. The observer's earlier seat changes required separate capture segments. [Session observations](../PROGRESS.md)
+
 ### Stock co-op control for an already loaded pickup
 
 The development PC hosts a private **Start Co-op** session on the protected Black River slot 2 working copy. The host remains in the same CK1500 throughout. The target is the second, already parked CK1500 identified in the prelaunch parking ledger. Stock **Change Truck** has an approval path keyed by the selected truck's global ID, followed by a temporary driving claim. Whether a guest can obtain that claim for this campaign-loaded pickup is the question. The Docker identity in the prepared map supplies provenance. Native co-op supplies the session and controller for this reference. [Verified stock selection path](truck-handoff-control.md)

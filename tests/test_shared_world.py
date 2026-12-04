@@ -41,6 +41,25 @@ class SharedWorldTest(unittest.TestCase):
         self.assertEqual(self.read(set())["vehicles"][0]["representation"], "no_matching_saved_ck1500")
         self.assertEqual(self.read(active="remote")["vehicles"][-1]["representation"], "unresolved")
 
+    def test_session_binding_expires_without_removing_persistent_vehicle(self):
+        member, = self.snapshot["online_owners"]
+        def peer():
+            return self.read()["vehicles"][2]
+        self.assertEqual(peer()["session_binding"], "unknown")
+        member.update(vehicle_id=None, level="river")
+        self.assertEqual(peer()["session_binding"], "unbound")
+        member["vehicle_id"] = "peer"
+        self.assertEqual(peer()["session_binding"], "owner_session_bound")
+        member["level"] = "elsewhere"
+        self.assertEqual(peer()["session_binding"], "unbound")
+        self.snapshot["online_owners"].clear()
+        row = peer()
+        self.assertEqual((row["owner_id"], row["vehicle_id"], row["session_binding"]),
+                         ("guest", "peer", "unbound"))
+        self.snapshot["online_owners"].append(dict(owner_id="another", vehicle_id="peer", level="river"))
+        with self.assertRaisesRegex(ValueError, "differs from persistent owner"):
+            self.read()
+
     def test_garage_reissued_descriptor_cannot_create_second_registration(self):
         rows = [dict(level="river", identity="prior"), dict(level="other", identity="elsewhere")]
         self.assertFalse(registration_is_unambiguous("new", rows, {"new", "mission"}, "river"))

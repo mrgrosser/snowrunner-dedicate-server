@@ -2,7 +2,9 @@
 
 ## Shared campaign milestones
 
-Live multiplayer is the current priority. Stock co-op supplies a control for the parked-to-driven transition. The shipping selection path requests control by global ID and can release a temporary driving claim separately from recorded vehicle ownership. Independent Docker admission has yet to produce the corresponding native co-op context. [Control design](docs/live-multiplayer-lifecycle.md#stock-co-op-control-for-an-already-loaded-pickup)
+The stock reference now covers a borrowed pickup's motion and retention after its guest leaves. Driver reacquisition was interrupted by a client crash. In isolated Docker testing, the same enrollment can leave, return and rebind one durable truck; a different enrollment cannot claim it. The next independent integration needs to create a valid native session and assign the authorized driver to the campaign-loaded truck on the receiving PC. [Vehicle and driver evidence](docs/vehicle-driver-authority.md) · [Docker grant and checkpoint test](docs/docker-ownership-reconnect.md)
+
+Live multiplayer is the current priority. A licensed stock co-op host saw a campaign-loaded CK1500 become active, move and turn, then stay parked when the guest left. The guest saw the host's stationary Fleetstar. Independent Docker admission has yet to produce the native co-op context that supplied this behavior. [Stock reference and independent milestones](docs/live-multiplayer-lifecycle.md)
 
 | Gate | Acceptance | Status |
 |---|---|---|

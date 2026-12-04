@@ -127,6 +127,29 @@ class SetupSteamTest(unittest.TestCase):
     def prepare(self):
         return lifecycle.prepare_and_launch(self.home, [str(self.exe), "-fixture"])
 
+    def test_ordinary_and_managed_play_with_retail_changed_campaign(self):
+        self.setup_client(answers=["Y", "3"])
+        save = self.remote / "CompleteSave2.cfg"
+        modified = save.read_bytes().rstrip(b"\0") + b" \0"
+        save.write_bytes(modified)
+        permit = (self.home / "pickup-permit.json").read_bytes()
+        manager.run(Namespace(action="play-mode", mode="ordinary"))
+        self.requests.clear()
+        self.assertEqual(self.prepare(), 23)
+        self.assertEqual(self.launch.call_args.kwargs["env"]["SNOWRUNNER_ORDINARY_PLAY"], "1")
+        self.assertEqual(self.requests, [])
+        self.exe.write_bytes(b"updated retail executable")
+        self.assertEqual(self.prepare(), 23)
+        with self.assertRaisesRegex(ValueError, "Unsupported game executable"):
+            manager.run(Namespace(action="play-mode", mode="managed"))
+        self.exe.write_bytes(b"fixture game")
+        manager.run(Namespace(action="play-mode", mode="managed"))
+        with self.assertRaisesRegex(ValueError, "Campaign differs"):
+            self.prepare()
+        self.assertEqual((self.home / "pickup-permit.json").read_bytes(), permit)
+        self.assertEqual(save.read_bytes(), modified)
+        self.assertEqual(self.launch.call_count, 2)
+
     def test_slot_four_with_campaign_shows_reason_and_accepts_another_slot(self):
         names = ["CompleteSave3.cfg", "3_fog_level_us_01_01.cfg", "3_sts_level_us_01_01.cfg"]
         for name in names:

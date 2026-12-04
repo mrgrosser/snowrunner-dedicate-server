@@ -171,7 +171,15 @@ _UNSPECIFIED = object()
 def launch_slot(remote, *, ticket=_UNSPECIFIED):
     """Return the one fully mounted slot, or None. Block all partial transitions."""
     from managed_steam_guard import require_cloud_off
-    remote = remote.resolve(strict=True)
+    try:
+        remote = remote.resolve(strict=True)
+    except FileNotFoundError:
+        # Steam can start before a new account has a save directory. Lease
+        # records live in its parent and must still block an interrupted mount.
+        if (ticket not in (_UNSPECIFIED, None) or
+                any(os.path.lexists(_lease_path(remote, s)) for s in range(1, 5))):
+            raise ValueError("Restore the managed campaign before launching with a missing save directory")
+        return None
     active = []
     for slot in range(1, 5):
         with _lock(remote, slot):

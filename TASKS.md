@@ -2,11 +2,12 @@
 
 ## Live multiplayer priority
 
-1. In private licensed co-op, test whether a guest can borrow the **already loaded** second Black River pickup. Capture the host's unchanged local vehicle, the target before takeover, permission outcome, drive, turn, release and reclaim. Follow the [host and guest procedure](docs/live-multiplayer-lifecycle.md#stock-co-op-control-for-an-already-loaded-pickup).
-2. If the existing actor survives, identify the legitimate session service that supplied its native truck entity and driving claim. If retail replaces it, correlate the successor with the original logical truck and rule out duplicate control. If selection fails, compare that outcome with a game-authored host-owned parked pickup in the same native session. Keep the reason unknown if the UI or log supplies none.
-3. Exercise a verified integration on the independent server before inviting a second player for SHARED-4. Both screens must show the correct truck moving and turning. Follow with disconnect/rejoin and the SHARED-5 zero-player restart.
-4. Keep the 0.3.2 campaign protections and parking baseline under regression. Limit campaign expansion to records needed by these tests.
-5. Before promoting the Steam wrapper for general use, cover a signed-in account with no SnowRunner campaign. Verify that its first ordinary launch can create a save and that an interrupted managed lease still blocks launch until recovery.
+1. Prioritize the existing parked CK1500. Stock co-op has established a guest can drive it, that the host sees motion, and that it persists after the guest leaves. Follow the [authority and evidence record](docs/vehicle-driver-authority.md).
+2. In the isolated Linux lab, verify that one approved owner can bind its existing vehicle, release its driver session and bind it again while the durable vehicle survives. On the receiver, keep the owner's session separate from the binding for this specific truck. A scope mismatch or unrelated enrollment must never authorize takeover.
+3. Identify an engine-supported receiver interface that can attach a legitimate native multiplayer controller to the existing campaign truck. Compare the local driver's input target, network entity and physics registration before and after that operation. Use the retail reference as the positive comparison and preserve the original parked truck across disconnect.
+4. Only request another retail reference if reacquisition in the same native session would distinguish competing integrations. Explain the precise question, acquire the parked baseline first, capture both screens, and keep the same host up through guest recovery. Rejoin on a new host tests save restoration instead.
+5. On the independent server, demonstrate both drivers moving and turning on both screens, disconnect and regain control of the same vehicle, then run the SHARED-5 zero-player restart.
+6. Validate 0.3.3 ordinary and managed mode switching on a future licensed client candidate. The guest's earlier wrapper refused a changed campaign fingerprint or level after stock co-op. Its separate process crash has no established cause. Preserve the original permit across mode switches.
 
 ## Persistent world work
 

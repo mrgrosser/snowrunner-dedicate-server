@@ -80,13 +80,18 @@ def enable(home, cfg, executable, code):
 def prepare_and_launch(home, command):
     from automatic_campaign import reconcile, TemplateRequired
     install = json.loads((home / "install.json").read_bytes())
-    game = verify_game(Path(install["game"]))
+    game = Path(install["game"]).resolve(strict=True)
     executable = game / "SnowRunner.exe"
     if (not command or Path(command[0]).resolve(strict=True) != executable or
             os.environ.get("SteamAppId") != "1465360"):
         raise ValueError("Use the launch option printed by Setup in SnowRunner's Steam properties.")
     from canonical_client import launch_scope
     managed = launch_scope(home)
+    if (home / "ordinary-play").exists():
+        if managed:
+            raise ValueError("Restore the mounted campaign before ordinary play.")
+        return launch_game(executable, command, ordinary=True)
+    verify_game(game)
     if managed:
         return launch_game(executable, command, managed)
     if not (home / "automatic-world.json").exists() and not (home / "pickup-permit.json").exists():
@@ -114,7 +119,7 @@ def prepare_and_launch(home, command):
     return launch_game(executable, command)
 
 
-def launch_game(executable, command, managed=None):
+def launch_game(executable, command, managed=None, *, ordinary=False):
     # Restore the normal Windows DLL search path for Steam's child game.
     if not ctypes.windll.kernel32.SetDllDirectoryW(None):
         raise ctypes.WinError()
@@ -122,6 +127,9 @@ def launch_game(executable, command, managed=None):
     # game and future witness are independent processes with their own lifetime.
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
     env.pop("SNOWRUNNER_CANONICAL_SCOPE", None)
+    env.pop("SNOWRUNNER_ORDINARY_PLAY", None)
+    if ordinary:
+        env["SNOWRUNNER_ORDINARY_PLAY"] = "1"
     if managed:
         env["SNOWRUNNER_CANONICAL_SCOPE"] = managed
     return subprocess.run([str(executable), *command[1:]], cwd=Path.cwd(), env=env).returncode

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from join_world import install as stage_world, slot_files
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 BUILD = "26218478"
 GAME_HASH = "d46623b23808d19a40f7ebeec15332d11f97317637ec4d4e072a501bc78a77c8"
 FILES = ("dinput8.dll", "DedicatedLink.asi", "PickupWitness.exe")
@@ -143,7 +143,7 @@ def uninstall(home):
         dest.unlink(missing_ok=True)
     manifest.unlink()
     for name in ("connection.ini", "host.pem", "connection.log", "previous.log", "steam-start.ini",
-                 "pickup-permit.json", "pickup-title.json", "pickup-witness.txt", "automatic-world.json"):
+                 "pickup-permit.json", "pickup-title.json", "pickup-witness.txt", "automatic-world.json", "ordinary-play"):
         (home / name).unlink(missing_ok=True)
 
 
@@ -208,7 +208,10 @@ def interactive():
     # Keep the frozen distribution independent of GUI frameworks and a Python install.
     print("SnowRunner Dedicated Server POC", VERSION)
     print("1 Install or upgrade   2 Configure   3 Diagnose   4 Prepare empty slot   5 Launch   6 Uninstall   7 Connect to world")
-    choice = input("Choose 1–7: ").strip()
+    print("8 Ordinary play (single-player or stock co-op)   9 Managed campaign play")
+    choice = input("Choose 1–9: ").strip()
+    if choice in ("8", "9"):
+        return argparse.Namespace(action="play-mode", mode="ordinary" if choice == "8" else "managed")
     actions = {"1":"install", "2":"configure", "3":"diagnose", "4":"prepare", "5":"launch", "6":"uninstall"}
     if choice == "7":
         return argparse.Namespace(action="connect", host=None, world=None, remote=None, slot=None,
@@ -389,6 +392,29 @@ def run(args):
     if args.action == "canonical":
         from canonical_client import run as canonical_run
         return canonical_run(args, home)
+    if args.action == "play-mode":
+        from auto_lifecycle import exclude_game
+        from canonical_client import launch_scope
+        from world_connection import manager_lock
+        with manager_lock(home):
+            install_record = json.loads((home / "install.json").read_bytes())
+            game = Path(install_record["game"])
+            if (install_record["version"] != VERSION or
+                    any(digest(game / name) != install_record["files"][name]["hash"]
+                        for name in ("DedicatedLink.asi", "PickupWitness.exe"))):
+                raise ValueError("Install the matching client kit before switching play modes.")
+            if args.mode == "managed":
+                verify_game(game)
+            with exclude_game(game / "SnowRunner.exe"):
+                if launch_scope(home):
+                    raise ValueError("Restore the mounted campaign before switching play modes.")
+                marker = home / "ordinary-play"
+                if args.mode == "ordinary":
+                    replace(marker, b"ordinary\n")
+                else:
+                    marker.unlink(missing_ok=True)
+        print(f"Steam play mode: {args.mode}. Launch SnowRunner using Steam Play.")
+        return
     if (home / "canonical-active.json").exists() and args.action not in ("prepare-steam", "diagnose", "worlds"):
         raise ValueError("Restore the active managed campaign before running another client operation.")
     if args.action == "prepare-steam":
@@ -583,6 +609,8 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="action", required=True)
+    subs.add_parser("play-mode", help="Choose ordinary retail play or managed campaign preparation").add_argument(
+        "mode", choices=("ordinary", "managed"))
     preflight = subs.add_parser("prepare-steam", help="Prepare the enrolled map before Steam starts the game")
     preflight.add_argument("command", nargs=argparse.REMAINDER)
     canonical = subs.add_parser("canonical", help="Import and play a verified working copy of an existing campaign")

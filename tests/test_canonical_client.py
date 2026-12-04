@@ -95,6 +95,23 @@ class CanonicalClientTest(unittest.TestCase):
         self.assertIsNone(client.launch_scope(self.home))
         self.assertEqual(hashlib.sha256(self.original).digest(), hashlib.sha256(self.file.read_bytes()).digest())
 
+    def test_ordinary_mode_blocks_new_mount_and_preserves_original(self):
+        self.command("copy")
+        (self.home / "ordinary-play").write_bytes(b"ordinary\n")
+        with self.assertRaisesRegex(ValueError, "play-mode managed"):
+            self.command("mount", "MOUNT 2")
+        self.assertIsNone(client.active(self.home))
+        self.assertEqual(self.file.read_bytes(), self.original)
+
+    def test_missing_first_save_distinguished_from_orphaned_slot_lease(self):
+        remote = self.remote.parent.parent / "fresh" / "1465360" / "remote"
+        self.assertIsNone(managed_slot.launch_slot(remote))
+        self.assertFalse(remote.exists())
+        remote.parent.mkdir(parents=True)
+        (remote.parent / ".snowrunner-managed-slot-4.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Restore"):
+            managed_slot.launch_slot(remote)
+
     def test_persisted_app_launch_option_must_select_the_installed_helper(self):
         config = self.remote.parent.parent / "config/localconfig.vdf"
         config.parent.mkdir()

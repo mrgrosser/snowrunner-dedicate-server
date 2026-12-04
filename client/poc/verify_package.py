@@ -37,6 +37,8 @@ def main():
     p.add_argument("--licensed-exe", type=Path, required=True)
     p.add_argument("--transport-fixture", type=Path, required=True,
                    help="Release build of the native transport test executable")
+    p.add_argument("--verify-play-mode", action="store_true",
+                   help="Also switch the temporary installation's modes (Steam signed in, no live game or lease)")
     a = p.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -62,6 +64,10 @@ def main():
         shutil.copyfile(root / "kit/payload/dinput8.dll", loader)
         client("install", "--game-bin", game)
         client("install", "--game-bin", game)
+        if a.verify_play_mode:
+            marker = root / "profile/SnowRunnerDedicatedPOC/ordinary-play"
+            assert "ordinary" in client("play-mode", "ordinary") and marker.is_file()
+            assert "managed" in client("play-mode", "managed") and not marker.exists()
         cfg = Config(root/"data", root/"config", "testing", "127.0.0.1", port(socket.SOCK_DGRAM),
                      port(), port(), root/"config/admin.token", "test")
         runtime = Runtime(cfg)

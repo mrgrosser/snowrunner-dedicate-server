@@ -53,7 +53,7 @@ def active(home):
 def launch_scope(home):
     """Return the native runtime scope only for a fully mounted, matching account lease."""
     record = active(home)
-    remote = world_connection.remote_folder(None, require_active=True)
+    remote = world_connection.remote_folder(None, require_active=True, allow_empty=True)
     slot = launch_slot(remote, ticket=record["ticket"]) if record and record.get("ticket") else launch_slot(remote)
     if record is None and slot is None:
         return None
@@ -69,6 +69,8 @@ def run(args, home):
     home.mkdir(parents=True, exist_ok=True)
     with manager_lock(home):
         op, slot = args.operation, args.slot
+        if op == "mount" and (home / "ordinary-play").exists():
+            raise ValueError("Select play-mode managed before mounting a campaign.")
         if (op == "attest") != bool(getattr(args, "manifest", None)):
             raise ValueError("Use attest with --manifest and the retained hashes from the accepted gameplay capture.")
         pending = active(home)

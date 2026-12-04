@@ -2,7 +2,7 @@
 
 A proof of concept for a persistent SnowRunner multiplayer campaign. The goal is for licensed players to join by code, bring an existing profile, drive and complete objectives together, park, and return after everyone disconnects. The Linux service must retain the campaign through a restart without a conventional player host. Each Windows game still runs its own simulation.
 
-**Reciprocal parked-truck visibility passed. Live driving failed on both screens.** When the development player drove away, the gaming PC continued to show the parked copy by the garage doors. The gaming player's moving truck never appeared on the development PC. No verified client integration currently hands that parked truck to its returning owner on the receiver. [Retail results](PROGRESS.md) · [Multiplayer investigation](docs/live-multiplayer-lifecycle.md)
+**On the independent Docker server, reciprocal parked-truck visibility passed. Live driving failed on both screens.** When the development player drove away, the gaming PC continued to show the parked copy by the garage doors. The gaming player's moving truck never appeared on the development PC. No verified client integration currently hands that parked truck to its returning owner on the receiver. [Retail results](PROGRESS.md) · [Multiplayer investigation](docs/live-multiplayer-lifecycle.md)
 
 On a development PC with four occupied Steam slots, the licensed game loaded a private working copy of slot 2. An equipment sale added 4,900 credits. The balance survived a zero-player Docker restart, and the player returned to the garage with the sale reflected in both the balance and the truck. Docker stores the supported personal fields and shared Black River watchtowers. Reconstructing equipment and other opaque records still requires the matching native files. The 0.3.1 client checks their fingerprint before gameplay. [Working-copy instructions](client/poc/README.md#canonical-campaign-trial) · [Field acceptance](docs/campaign-field-acceptance.md)
 
@@ -12,7 +12,9 @@ The SHARED-2 trial used clients 0.2.12 and 0.2.14. The development PC loaded the
 
 ## What works today
 
-The current multiplayer experiment asks whether a guest in stock private co-op can take control of a pickup that was already parked when the host loaded the map. The game has a permission-gated **Change Truck** path keyed by truck ID. Its applicability to a vehicle supplied by the independent server remains under test. [Stock handoff findings](docs/truck-handoff-control.md) · [Two-screen reference procedure](docs/live-multiplayer-lifecycle.md#stock-co-op-control-for-an-already-loaded-pickup)
+Client 0.3.3 adds an ordinary-play selection for stock single-player and co-op. The separate managed mode continues to validate the campaign before making any changes. [Player instructions](client/poc/README.md#ordinary-single-player-and-stock-co-op)
+
+In licensed, player-hosted private co-op, the development PC saw the guest drive a pickup the campaign had loaded parked. The receiver matched it to the prepared CK1500 at the garage doors, tracked its movement and saw it remain parked by the host's Fleetstar after the guest left. The guest also saw the Fleetstar. This demonstrates that SnowRunner can put this campaign-loaded truck through its normal multiplayer lifecycle. The independent Docker service still needs a way to establish the native session that supplied that behavior. [Stock handoff findings](docs/truck-handoff-control.md) · [Retail evidence](PROGRESS.md)
 
 | Capability | Evidence |
 |---|---|

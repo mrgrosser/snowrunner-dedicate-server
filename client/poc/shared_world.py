@@ -20,7 +20,17 @@ def reconcile(snapshot, inventory, cfg, level, native_ids, active, projection=No
                         cfg["player"].encode("ascii"), "sha256")[:16].hex()
     owned = {r["vehicle_id"]: r["identity"] for r in inventory["vehicles"]
              if r["level"] == level and r["owner_id"] == owner}
-    online = {p["owner_id"] for p in snapshot["online_owners"]}
+    members = snapshot["online_owners"]
+    online = {p["owner_id"]: p for p in members}
+    if len(online) != len(members):
+        raise ValueError("Ambiguous session membership in map snapshot")
+    claimed = {}
+    for member in members:
+        vehicle = member.get("vehicle_id")
+        if vehicle:
+            if vehicle in claimed:
+                raise ValueError("Multiple sessions report the same vehicle binding")
+            claimed[vehicle] = member
     matched = set()
     rows = []
     for row in snapshot["vehicles"]:
@@ -50,7 +60,19 @@ def reconcile(snapshot, inventory, cfg, level, native_ids, active, projection=No
                     and native_ids is not None and evidence["identity"] in native_ids):
                 matched.add(evidence["identity"])
                 representation = "projected_saved_descriptor"
-        rows.append(dict(vehicle_id=vehicle, role=role, representation=representation))
+        member = online.get(row["owner_id"])
+        binding = "unbound"
+        if vehicle in claimed:
+            if claimed[vehicle] is not member:
+                raise ValueError("Vehicle session binding differs from persistent owner")
+            if member.get("level") == level:
+                binding = "owner_session_bound"
+            elif "level" not in member:
+                binding = "unknown"
+        elif member is not None and "vehicle_id" not in member:
+            binding = "unknown"
+        rows.append(dict(vehicle_id=vehicle, owner_id=row["owner_id"], role=role,
+                         session_binding=binding, representation=representation))
     return dict(vehicles=rows, unmatched_saved_ck1500_count=(
         None if native_ids is None else len(native_ids - matched)))
 

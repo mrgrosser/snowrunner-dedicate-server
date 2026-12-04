@@ -54,11 +54,11 @@ def choose_world(worlds, desired, default):
     return desired
 
 
-def steam_save_folder(steam, active_user):
+def steam_save_folder(steam, active_user, *, allow_empty=False):
     userdata = steam / "userdata"
     if active_user:
         path = userdata / str(active_user) / "1465360" / "remote"
-        if not any(path.glob("CompleteSave*.cfg")):
+        if not allow_empty and not any(path.glob("CompleteSave*.cfg")):
             raise ValueError("The signed-in Steam account has no local SnowRunner campaign to copy. "
                              "Save a campaign in SnowRunner, then close the game and retry.")
         return path
@@ -68,7 +68,7 @@ def steam_save_folder(steam, active_user):
     return roots[0]
 
 
-def remote_folder(supplied, *, require_active=False):
+def remote_folder(supplied, *, require_active=False, allow_empty=False):
     if supplied is None:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
@@ -82,8 +82,8 @@ def remote_folder(supplied, *, require_active=False):
             active_user = None
         if require_active and not active_user:
             raise ValueError("Sign in to the intended Steam account before backing up slot 4.")
-        supplied = steam_save_folder(steam, active_user)
-    path = supplied.resolve(strict=True)
+        supplied = steam_save_folder(steam, active_user, allow_empty=allow_empty)
+    path = supplied.resolve(strict=not allow_empty)
     if path.name.lower() != "remote" or path.parent.name != "1465360":
         raise ValueError("Expected the Steam account's 1465360/remote directory.")
     return path

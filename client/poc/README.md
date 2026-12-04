@@ -1,4 +1,12 @@
-# SnowRunner Dedicated Server experimental Windows client 0.3.2
+# SnowRunner Dedicated Server experimental Windows client 0.3.3
+
+### Ordinary single-player and stock co-op
+
+With the 0.3.3 kit installed, keep Steam signed in, close SnowRunner, and restore any mounted managed campaign. Double-click **SnowRunnerClient.exe** in the extracted kit. Choose **8** for ordinary play, then use **Play** in Steam. The choice persists across launches. You can leave the existing `prepare-steam %command%` wrapper configured. It checks for an outstanding managed lease and launches the game without reading a campaign fingerprint or preparing a map. The project extension exits before starting its network, vehicle observer or world picker.
+
+Choose **9** to return to managed play. Use the Steam launch option printed by Setup for managed preparation. The command-line choices are `SnowRunnerClient.exe play-mode ordinary` and `SnowRunnerClient.exe play-mode managed`. Switching modes preserves the enrollment, save files and Cloud configuration. A campaign changed during ordinary play must still pass the original managed checks. Changing mode never reauthorizes a different fingerprint.
+
+For older clients the game can be started through Steam with the project wrapper removed from Launch Options after all managed slots have been restored. This skips prelaunch preparation. Older installed extensions can still perform their previously configured startup work. The December 3 guest reported being able to join again after clearing the option; the earlier crash cause and a successful post-crash guest admission were unverified.
 
 ### Canonical campaign trial
 
