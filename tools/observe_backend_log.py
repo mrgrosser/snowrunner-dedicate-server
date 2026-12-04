@@ -43,6 +43,7 @@ class FreshLog:
     def __init__(self, *, correlate_trucks=False, patterns=PATTERNS):
         self.patterns = patterns
         self.started = False
+        self.resets = 0
         self.identity = None
         self.offset = 0
         self.checkpoint = b""
@@ -74,6 +75,7 @@ class FreshLog:
                 self.started = True
             elif (self.identity != identity or self.offset > st.st_size
                   or self.checkpoint != self.digest(stream)):
+                self.resets += 1
                 self.offset = 0
                 self.partial = b""
                 self.skip_partial = False

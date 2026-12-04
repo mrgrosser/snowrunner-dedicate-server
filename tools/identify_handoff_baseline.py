@@ -30,8 +30,7 @@ def parked_pair(raw, ledger):
     return driver, target
 
 
-def identify(raw, ledger, records):
-    driver, target = parked_pair(raw, ledger)
+def baseline_rows(records):
     first = next((r for r in records if r.get("source") in ("chassis", "survey_error", "stopped")), None)
     if not first or first["source"] != "chassis":
         raise ValueError("Missing complete first survey")
@@ -42,6 +41,12 @@ def identify(raw, ledger, records):
             or any(type(k) != int or k <= 0 for k in aliases) or len(aliases) != len(set(aliases))
             or sum(r["player"] for r in rows) != 1):
         raise ValueError("Incomplete or ambiguous first survey")
+    return rows
+
+
+def identify(raw, ledger, records):
+    driver, target = parked_pair(raw, ledger)
+    rows = baseline_rows(records)
     matches = {driver: [], target: []}
     for row in rows:
         identity = associated_identity(raw, {"position_m": row["xyz"], "orientation": row["basis"]})

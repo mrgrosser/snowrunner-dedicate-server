@@ -1,5 +1,7 @@
 # SnowRunner Dedicated Server
 
+**December 4 driver integration.** A licensed development client loaded the exact CK1500 assigned to an online driver by the isolated Linux service. A receiver-side experiment identified that physical truck while the local player controlled a different truck. The target had no registered listener in the local player's physics world. Native driving authority and two-way movement remain open. [Driver integration results](docs/vehicle-driver-authority.md#independent-driver-lookup)
+
 A proof of concept for a persistent SnowRunner multiplayer campaign. The goal is for licensed players to join by code, bring an existing profile, drive and complete objectives together, park, and return after everyone disconnects. The Linux service must retain the campaign through a restart without a conventional player host. Each Windows game still runs its own simulation.
 
 **On the independent Docker server, reciprocal parked-truck visibility passed. Live driving failed on both screens.** When the development player drove away, the gaming PC continued to show the parked copy by the garage doors. The gaming player's moving truck never appeared on the development PC. No verified client integration currently hands that parked truck to its returning owner on the receiver. [Retail results](PROGRESS.md) · [Multiplayer investigation](docs/live-multiplayer-lifecycle.md)

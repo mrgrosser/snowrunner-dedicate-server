@@ -100,6 +100,32 @@ class AutomaticCampaignTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "uniquely identify"):
             identify(raw, ledger, capture)
 
+    def test_projected_driver_claim_detects_local_takeover_and_duplicate_target(self):
+        from experimental_driver_claim import claim_target, resolve_chassis
+        guest = parked_row()
+        self.apply(self.catalog(guest))
+        ledger = json.loads((self.home / "automatic-map.json").read_bytes())
+        raw = self.path.read_bytes()
+        admitted = dict(guest, state="online", owner_online=True, descriptor=None, descriptor_sha256=None)
+        catalog = self.catalog(admitted, revision=2)
+        membership = [dict(owner_id=self.owner, vehicle_id=None, level=BLACK_RIVER),
+                      dict(owner_id=guest["owner_id"], vehicle_id=guest["vehicle_id"], level=BLACK_RIVER)]
+        snapshot = dict(catalog, online_owners=membership, vehicles=[dict(admitted, world=self.cfg["world"])])
+        target = claim_target(self.cfg, ledger["scope"]["server_cert"], ledger, snapshot, catalog)
+        rows = []
+        for actor, native_id in enumerate((identity(100), guest["identity"]), 1):
+            pose = saved_target(raw, native_id, BLACK_RIVER)
+            rows.append(dict(kind="baseline", actor=actor, player=actor == 1, registered=True,
+                             in_player_world=True, xyz=pose["position"], basis=pose["orientation"]))
+        frame = dict(source="chassis", events=rows)
+        self.assertEqual(resolve_chassis(raw, ledger, frame, target, target)["stage"],
+                         "native_peer_and_entity_unresolved")
+        rows[0]["player"], rows[1]["player"] = False, True
+        self.assertEqual(resolve_chassis(raw, ledger, frame, target, target)["stage"], "receiver_already_drives_target")
+        rows.append(dict(rows[1], actor=3, player=False))
+        with self.assertRaisesRegex(ValueError, "unique physical match"):
+            resolve_chassis(raw, ledger, frame, target, target)
+
     def test_two_remote_pickups_update_retire_and_returning_owner(self):
         rows = [parked_row(),parked_row(300,435)]
         c = self.catalog(*rows)

@@ -1,5 +1,33 @@
 # A persistent vehicle and its temporary driver
 
+## Independent driver lookup
+
+On December 4, one licensed Windows receiver loaded Black River from a verified slot 2 working copy. A separately enrolled synthetic driver on the isolated Linux service claimed its own CK1500. The driver sent a heartbeat during the retail experiment. The operator kept both trucks stationary. There was no conventional player host.
+
+| Step | Evidence |
+|---|---|
+| Establish the target | The authenticated offline catalog, a game-authored donor and an existing receiver template reproduced the two-truck map byte for byte. The mount's map hash matched the projection ledger. The operator selected this slot and the extension confirmed the assigned map. |
+| Establish who held it | The service's complete membership view reported the enrolled owner bound to this vehicle on Black River. A separate receiver-authenticated catalog supplied the saved identity. The experiment compared service boot, world, receiver, owner, vehicle, saved identity and checkpoint revision. Joining before registering the truck left the seat unbound. |
+| Locate the physical truck | The receiver identified one physical chassis by both position and orientation against the saved record. The local player controlled a different truck. The target lacked an active listener and was outside the local player's physics world at the sample. The client rechecked the service and game entry after reading it. |
+| Look for native entity association | The candidate watched the stock game log from before driver admission, matching only lifecycle events for the saved GUID. No fresh matching event appeared. Log silence leaves native entity status unknown. Neither a native peer for this enrollment nor a controller grant was observed. |
+| Release | After the synthetic driver left, the receiver's authenticated catalog reported the owner offline. A second survey uniquely matched the saved truck again, outside active physics. The initial survey did not retain an object identifier suitable for proving allocation continuity across these two checks. |
+
+In a separate live attempt, the synthetic driver rebound the same truck. The operator used the retail **Change Truck** selector and highlighted the only other Chevrolet. Clicking and double-clicking left the local player in the original truck by the pipes. The game displayed neither an entry confirmation nor a denial. The target remained outside active physics on readback. This does not establish that SnowRunner enforced Docker's seat assignment. The synthetic driver then left normally.
+
+The independent candidate runs alongside the frozen release. Its test-only witness reads the service snapshot through its own grant; the retail receiver keeps its grant in-process. A service restart, ambiguous physical match or changed authenticated entry stops resolution. Selecting the target locally is a conflict. The candidate makes no native calls to assign authority. The new GUID check uses fresh stock records and discards a rotated or rewritten log. [Experimental client](../client/experimental_driver_claim.py) · [Regression tests](../tests/test_experimental_driver_claim.py)
+
+To reproduce, use a fresh lab enrollment and a mounted campaign whose prelaunch map matches the automatic projection ledger. Launch the managed receiver through Steam and load the designated slot. Run `python client/experimental_driver_claim.py --help` for the inputs. Supply the independent witness's live grant on standard input, its kit with `--witness`, the licensed build's read-only survey reader with `--reader-dir`, and the stock backend log with `--backend-log`. The CLI inspects fresh events during its survey. To include admission itself, the lab operator can arm `StockTruckLookup` before granting the driver and pass that lookup to `run`. A capture-local actor number can only be compared within its own survey.
+
+Five **archived stock co-op captures** were replayed separately against the identical map and the new service fixture. In three first frames the receiver already drove the target. The fourth contained a non-player target outside active physics. The fifth lacked a unique match at its saved pose. These are controls for the resolver. They did not occur in the independent live trial.
+
+### What an adapter must supply
+
+The stock connection manager adds connected nodes to its own table, removes the departing node, and clears both the table and its local node ID on reset. The selection manager resolves a truck's global ID to a network entity and asks the session's ownership master about the requesting peer. A competing peer can be denied. The existing-entity path can reattach the original physical truck to a matching entity. A checked receiver callback also applies a generator state change to that controller's specific truck when its token and loaded state qualify. These are static findings on all three shipped variants. Generator power establishes one state consumer; chassis pose consumption remains unresolved. [Connection lifecycle](../tools/inspect_guest_lifecycle.py) · [Selection checks](truck-handoff-control.md) · [Physical reattachment and state consumption](native-vehicle-integration.md)
+
+The next adapter trial needs a licensed, game-supported way to admit a peer without a player host and to query the existing truck in that same native session. Correlate the session-issued peer and truck with the authenticated project binding, then request a normal stock driver change and observe the decision. Only a game-approved request can proceed to the two-client motion and release checks. The current extension exposes no verified entry point for that operation. A durable vehicle ID, a saved GUID and a process-local chassis match each answer a different part of the lookup.
+
+## Stock co-op reference
+
 In a licensed Black River private co-op session, the development PC saw a guest drive a CK1500 that had been loaded from the prepared campaign. After the guest left, the pickup remained beside the host's green Fleetstar. This is evidence for using a persistent campaign vehicle as the unit of identity in the dedicated design. A conventional Windows player hosted this reference. The Linux service remains the intended persistent world host.
 
 ## What happened to the pickup

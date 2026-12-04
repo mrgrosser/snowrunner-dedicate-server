@@ -2,6 +2,8 @@
 
 ## Shared campaign milestones
 
+The independent receiver can resolve an online owner's explicitly bound truck to a distinct loaded chassis in Black River. SHARED-3 still requires a native peer for the authorized driver, control of that chassis under the game's simulation and visible motion on the other client. [December 4 experiment](docs/vehicle-driver-authority.md#independent-driver-lookup)
+
 The stock reference now covers a borrowed pickup's motion and retention after its guest leaves. Driver reacquisition was interrupted by a client crash. In isolated Docker testing, the same enrollment can leave, return and rebind one durable truck; a different enrollment cannot claim it. The next independent integration needs to create a valid native session and assign the authorized driver to the campaign-loaded truck on the receiving PC. [Vehicle and driver evidence](docs/vehicle-driver-authority.md) · [Docker grant and checkpoint test](docs/docker-ownership-reconnect.md)
 
 Live multiplayer is the current priority. A licensed stock co-op host saw a campaign-loaded CK1500 become active, move and turn, then stay parked when the guest left. The guest saw the host's stationary Fleetstar. Independent Docker admission has yet to produce the native co-op context that supplied this behavior. [Stock reference and independent milestones](docs/live-multiplayer-lifecycle.md)
