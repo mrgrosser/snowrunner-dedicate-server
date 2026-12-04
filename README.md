@@ -14,7 +14,7 @@ The SHARED-2 trial used clients 0.2.12 and 0.2.14. The development PC loaded the
 
 ## What works today
 
-Client 0.3.3 adds an ordinary-play selection for stock single-player and co-op. The separate managed mode continues to validate the campaign before making any changes. [Player instructions](client/poc/README.md#ordinary-single-player-and-stock-co-op)
+Client 0.3.3 passed licensed Steam launches for ordinary single-player, a private stock co-op host and a managed Black River slot. The trial covered host creation with three empty seats. It also verified refusal to switch modes during play or with an active lease. [Retail acceptance](docs/client-033-retail-acceptance.md) · [Player instructions](client/poc/README.md#ordinary-single-player-and-stock-co-op)
 
 In licensed, player-hosted private co-op, the development PC saw the guest drive a pickup the campaign had loaded parked. The receiver matched it to the prepared CK1500 at the garage doors, tracked its movement and saw it remain parked by the host's Fleetstar after the guest left. The guest also saw the Fleetstar. This demonstrates that SnowRunner can put this campaign-loaded truck through its normal multiplayer lifecycle. The independent Docker service still needs a way to establish the native session that supplied that behavior. [Stock handoff findings](docs/truck-handoff-control.md) · [Retail evidence](PROGRESS.md)
 

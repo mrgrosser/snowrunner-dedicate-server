@@ -7,7 +7,7 @@
 3. Test a supported session adapter first at peer admission. Require it to report a game-issued peer for the admitted enrollment and to resolve the saved truck through the current game's entity manager on its permitted thread. If it supplies both, exercise the stock selection decision with an occupied truck and a free truck. Record the actual current driver and remote motion. The stock script reattachment path provides the positive reference. [Lookup and next experiment](docs/vehicle-driver-authority.md#independent-driver-lookup)
 4. Only request another retail reference if reacquisition in the same native session would distinguish competing integrations. Explain the precise question, acquire the parked baseline first, capture both screens, and keep the same host up through guest recovery. Rejoin on a new host tests save restoration instead.
 5. On the independent server, demonstrate both drivers moving and turning on both screens, disconnect and regain control of the same vehicle, then run the SHARED-5 zero-player restart.
-6. Validate 0.3.3 ordinary and managed mode switching on a future licensed client candidate. The guest's earlier wrapper refused a changed campaign fingerprint or level after stock co-op. Its separate process crash has no established cause. Preserve the original permit across mode switches.
+6. Retain the 0.3.3 licensed single-player, private stock-host and managed-launch acceptance cases for future client changes. The earlier gaming-PC crash remains undiagnosed. Preserve the original permit across mode switches. [Development PC acceptance](docs/client-033-retail-acceptance.md)
 
 ## Persistent world work
 

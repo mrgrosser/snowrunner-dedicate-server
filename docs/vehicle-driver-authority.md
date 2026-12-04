@@ -26,6 +26,8 @@ The stock connection manager adds connected nodes to its own table, removes the 
 
 The next adapter trial needs a licensed, game-supported way to admit a peer without a player host and to query the existing truck in that same native session. Correlate the session-issued peer and truck with the authenticated project binding, then request a normal stock driver change and observe the decision. Only a game-approved request can proceed to the two-client motion and release checks. The current extension exposes no verified entry point for that operation. A durable vehicle ID, a saved GUID and a process-local chassis match each answer a different part of the lookup.
 
+Saber describes retail co-op as peer-to-peer, with a player hosting the session. Its published truck-modding workflow covers packaging and activating vehicle content. Neither of those documented interfaces provides the missing peer-admission operation. [Saber multiplayer support](https://support.saber.games/hc/en/snowrunner/articles/snow-runner-connection-issues-8) · [SnowRunner Support's vehicle creation guide](https://mod.io/g/snowrunner/r/quick-mod-creation-guide-adding-trucks/)
+
 ## Stock co-op reference
 
 In a licensed Black River private co-op session, the development PC saw a guest drive a CK1500 that had been loaded from the prepared campaign. After the guest left, the pickup remained beside the host's green Fleetstar. This is evidence for using a persistent campaign vehicle as the unit of identity in the dedicated design. A conventional Windows player hosted this reference. The Linux service remains the intended persistent world host.
